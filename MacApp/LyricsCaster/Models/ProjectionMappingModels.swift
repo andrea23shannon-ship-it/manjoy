@@ -88,7 +88,7 @@ struct ProjectionMappingProfile: Codable, Equatable {
     var isMappingEnabled: Bool
     var slices: [ProjectionSlice]
 
-    var previewPhysicalCanvasSize: CGSize? {
+    var physicalCanvasSize: CGSize? {
         guard isMappingEnabled, name == Self.sevenPanelThreeGroupsName else {
             return nil
         }

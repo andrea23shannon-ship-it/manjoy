@@ -195,6 +195,8 @@ struct LyricsStyle: Codable {
     // 歌词动画
     var animationStyle: AnimationStyleType = .kineticGold
     var animationSpeed: Double = 0.5  // 0.1~1.0
+    var a60AnimationStyle: A60AnimationStyleType = .fade
+    var a60AnimationSpeed: Double = 0.5  // 0.1~1.0
 
     // 布局
     var alignment: TextAlignmentType = .center
@@ -260,6 +262,13 @@ struct LyricsStyle: Codable {
         }
     }
 
+    enum A60AnimationStyleType: String, Codable, CaseIterable {
+        case none = "无动画"
+        case fade = "淡入切换"
+        case horizontalSlide = "水平滑入"
+        case verticalSlide = "向上滚动"
+    }
+
     var effectiveLyricsAnimationStyle: AnimationStyleType {
         animationStyle == .starrySky ? .tangzhuo : animationStyle
     }
@@ -314,6 +323,8 @@ struct LyricsStyle: Codable {
             animationStyle = .kineticGold
         }
         animationSpeed = (try? container.decode(Double.self, forKey: .animationSpeed)) ?? 0.5
+        a60AnimationStyle = (try? container.decode(A60AnimationStyleType.self, forKey: .a60AnimationStyle)) ?? .fade
+        a60AnimationSpeed = (try? container.decode(Double.self, forKey: .a60AnimationSpeed)) ?? 0.5
         alignment = (try? container.decode(TextAlignmentType.self, forKey: .alignment)) ?? .center
         lineSpacing = (try? container.decode(CGFloat.self, forKey: .lineSpacing)) ?? 20
         showTranslation = (try? container.decode(Bool.self, forKey: .showTranslation)) ?? true

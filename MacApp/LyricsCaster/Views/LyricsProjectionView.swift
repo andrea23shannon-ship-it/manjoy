@@ -2183,6 +2183,8 @@ struct LyricsProjectionView: View {
     @EnvironmentObject var appState: AppState
 
     var compactBackgroundEffects = false
+    var usesA60Layout = false
+    var layoutScale: CGFloat = 1
 
     // 律动动画状态
     @State private var pulseScale: CGFloat = 1.0
@@ -2298,7 +2300,7 @@ struct LyricsProjectionView: View {
                 lyricsContentView
                     // 切换动画模式 或 定期刷新token变化 时强制重建视图树
                     // 重建会彻底清除SwiftUI内部累积的动画追踪状态，防止长时间运行后卡顿
-                    .id("lyrics_\(appState.style.effectiveLyricsAnimationStyle.rawValue)_\(viewRefreshToken)")
+                    .id("lyrics_\(activeLyricsAnimationKey)_\(Int((layoutScale * 1000).rounded()))_\(viewRefreshToken)")
                     // ★ 将歌词视图树预渲染为Metal纹理，避免每帧对数十个子视图逐一合成
                     .drawingGroup()
             }
@@ -2315,6 +2317,9 @@ struct LyricsProjectionView: View {
         }
         // 动画模式切换时重置所有动画状态（配合 .id() 强制重建）
         .onChange(of: appState.style.animationStyle) { _ in
+            resetAllAnimationStates()
+        }
+        .onChange(of: appState.style.a60AnimationStyle) { _ in
             resetAllAnimationStates()
         }
     }
@@ -2388,38 +2393,163 @@ struct LyricsProjectionView: View {
         }
     }
 
+    private var activeLyricsAnimationKey: String {
+        if usesA60Layout {
+            return "a60_\(appState.style.a60AnimationStyle.rawValue)"
+        }
+        return appState.style.effectiveLyricsAnimationStyle.rawValue
+    }
+
+    private var projectedLyricsStyle: LyricsStyle {
+        guard usesA60Layout else { return appState.style }
+
+        var style = appState.style
+        let scale = max(0.01, min(1, layoutScale))
+        style.fontSize *= scale
+        style.lineSpacing *= scale
+        style.padding *= scale
+        style.alignment = .center
+        return style
+    }
+
     // MARK: - 歌词内容
     @ViewBuilder
     private var lyricsContentView: some View {
-        let style = appState.style
+        let style = projectedLyricsStyle
         let currentIdx = appState.currentLineIndex
 
-        switch style.effectiveLyricsAnimationStyle {
-        case .none:
-            staticLyricsView(style: style, currentIdx: currentIdx)
-        case .scale:
-            scaleLyricsView(style: style, currentIdx: currentIdx)
-        case .karaoke:
-            karaokeLyricsView(style: style, currentIdx: currentIdx)
-        case .wave:
-            waveLyricsView(style: style, currentIdx: currentIdx)
-        case .pulse:
-            pulseLyricsView(style: style, currentIdx: currentIdx)
-        case .float3D:
-            float3DLyricsView(style: style, currentIdx: currentIdx)
-        case .randomSize:
-            randomSizeLyricsView(style: style, currentIdx: currentIdx)
-        case .kineticGold:
-            kineticGoldLyricsView(style: style, currentIdx: currentIdx)
-        case .neonPulse:
-            neonPulseLyricsView(style: style, currentIdx: currentIdx)
-        case .kineticTypo:
-            kineticTypoLyricsView(style: style, currentIdx: currentIdx)
-        case .tangzhuo:
-            tangzhuoLyricsView(style: style, currentIdx: currentIdx)
-        case .starrySky:
-            tangzhuoLyricsView(style: style, currentIdx: currentIdx)
+        if usesA60Layout {
+            a60LyricsView(style: style, currentIdx: currentIdx)
+        } else {
+            switch style.effectiveLyricsAnimationStyle {
+            case .none:
+                staticLyricsView(style: style, currentIdx: currentIdx)
+            case .scale:
+                scaleLyricsView(style: style, currentIdx: currentIdx)
+            case .karaoke:
+                karaokeLyricsView(style: style, currentIdx: currentIdx)
+            case .wave:
+                waveLyricsView(style: style, currentIdx: currentIdx)
+            case .pulse:
+                pulseLyricsView(style: style, currentIdx: currentIdx)
+            case .float3D:
+                float3DLyricsView(style: style, currentIdx: currentIdx)
+            case .randomSize:
+                randomSizeLyricsView(style: style, currentIdx: currentIdx)
+            case .kineticGold:
+                kineticGoldLyricsView(style: style, currentIdx: currentIdx)
+            case .neonPulse:
+                neonPulseLyricsView(style: style, currentIdx: currentIdx)
+            case .kineticTypo:
+                kineticTypoLyricsView(style: style, currentIdx: currentIdx)
+            case .tangzhuo:
+                tangzhuoLyricsView(style: style, currentIdx: currentIdx)
+            case .starrySky:
+                tangzhuoLyricsView(style: style, currentIdx: currentIdx)
+            }
         }
+    }
+
+    // MARK: - A60 专用模式：固定字号，只做位移和透明度动画
+    private func a60LyricsView(style: LyricsStyle, currentIdx: Int) -> some View {
+        GeometryReader { geometry in
+            let horizontalPadding = max(4, style.padding)
+            let availableTextWidth = max(
+                1,
+                geometry.size.width - horizontalPadding * 2
+            )
+
+            ZStack {
+                if currentIdx >= 0 && currentIdx < appState.lyrics.count {
+                    let line = appState.lyrics[currentIdx]
+
+                    VStack(spacing: max(2, style.lineSpacing * 0.45)) {
+                        a60Text(
+                            line.text,
+                            style: style,
+                            fontScale: 1,
+                            opacity: 1,
+                            maxWidth: availableTextWidth
+                        )
+
+                        if style.showTranslation,
+                           let translation = line.translation,
+                           !translation.isEmpty {
+                            a60Text(
+                                translation,
+                                style: style,
+                                fontScale: 0.55,
+                                opacity: 0.72,
+                                maxWidth: availableTextWidth
+                            )
+                        }
+                    }
+                    .frame(
+                        width: geometry.size.width,
+                        height: geometry.size.height,
+                        alignment: .center
+                    )
+                    .id("a60_line_\(currentIdx)")
+                    .transition(a60LineTransition)
+                }
+            }
+            .frame(
+                width: geometry.size.width,
+                height: geometry.size.height,
+                alignment: .center
+            )
+            .clipped()
+            .animation(a60LineAnimation, value: currentIdx)
+        }
+    }
+
+    private func a60Text(
+        _ text: String,
+        style: LyricsStyle,
+        fontScale: CGFloat,
+        opacity: Double,
+        maxWidth: CGFloat
+    ) -> some View {
+        Text(text)
+            .font(.custom(style.fontName, size: style.fontSize * fontScale))
+            .fontWeight(style.fontWeight.swiftUI)
+            .foregroundColor(style.currentLineColor.color.opacity(opacity))
+            .shadow(
+                color: style.currentLineGlow
+                    ? style.currentLineColor.color.opacity(0.72 * opacity)
+                    : .clear,
+                radius: max(1, 8 * layoutScale)
+            )
+            .lineLimit(1)
+            .minimumScaleFactor(0.2)
+            .allowsTightening(true)
+            .multilineTextAlignment(.center)
+            .frame(width: maxWidth, alignment: .center)
+    }
+
+    private var a60LineTransition: AnyTransition {
+        switch appState.style.a60AnimationStyle {
+        case .none:
+            return .identity
+        case .fade:
+            return .opacity
+        case .horizontalSlide:
+            return .asymmetric(
+                insertion: .move(edge: .trailing).combined(with: .opacity),
+                removal: .move(edge: .leading).combined(with: .opacity)
+            )
+        case .verticalSlide:
+            return .asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .top).combined(with: .opacity)
+            )
+        }
+    }
+
+    private var a60LineAnimation: Animation? {
+        guard appState.style.a60AnimationStyle != .none else { return nil }
+        let duration = max(0.18, 0.95 - appState.style.a60AnimationSpeed * 0.65)
+        return .easeInOut(duration: duration)
     }
 
     // MARK: - 静态模式：只显示当前行，居中

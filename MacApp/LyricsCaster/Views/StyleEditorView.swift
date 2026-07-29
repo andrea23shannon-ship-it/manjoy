@@ -263,7 +263,7 @@ struct StyleEditorView: View {
                 GroupBox(label: Text("歌词动画设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("歌词动画:")
+                            Text("普通投影:")
                                 .frame(width: 80, alignment: .trailing)
                             Picker("", selection: $appState.style.animationStyle) {
                                 ForEach(LyricsStyle.AnimationStyleType.selectable, id: \.self) { s in
@@ -278,6 +278,27 @@ struct StyleEditorView: View {
                                 .frame(width: 80, alignment: .trailing)
                             Slider(value: $appState.style.animationSpeed, in: 0.1...1.0)
                             Text(appState.style.animationSpeed < 0.4 ? "慢" : appState.style.animationSpeed < 0.7 ? "中" : "快")
+                                .frame(width: 30)
+                        }
+
+                        Divider()
+
+                        HStack {
+                            Text("A60冰屏:")
+                                .frame(width: 80, alignment: .trailing)
+                            Picker("", selection: $appState.style.a60AnimationStyle) {
+                                ForEach(LyricsStyle.A60AnimationStyleType.allCases, id: \.self) { style in
+                                    Text(style.rawValue).tag(style)
+                                }
+                            }
+                            .frame(width: 160)
+                        }
+
+                        HStack {
+                            Text("A60速度:")
+                                .frame(width: 80, alignment: .trailing)
+                            Slider(value: $appState.style.a60AnimationSpeed, in: 0.1...1.0)
+                            Text(appState.style.a60AnimationSpeed < 0.4 ? "慢" : appState.style.a60AnimationSpeed < 0.7 ? "中" : "快")
                                 .frame(width: 30)
                         }
 
@@ -371,7 +392,7 @@ struct StyleEditorView: View {
     private var animationPreviewBox: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("背景 + 歌词组合预览")
+                Text("普通投影组合预览")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -434,6 +455,8 @@ struct StyleEditorView: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
             )
+
+            a60AnimationPreviewBox
         }
         .onAppear { startPreviewTimer() }
         .onDisappear { stopPreviewTimer() }
@@ -444,6 +467,71 @@ struct StyleEditorView: View {
         .onChange(of: appState.style.animationSpeed) { _ in
             restartPreviewTimer()
         }
+    }
+
+    private var a60AnimationPreviewBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("A60冰屏歌词预览")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            ZStack {
+                Color.black
+
+                if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                    Text(previewLines[previewCurrentLine])
+                        .font(.custom(appState.style.fontName, size: 16))
+                        .fontWeight(appState.style.fontWeight.swiftUI)
+                        .foregroundColor(appState.style.currentLineColor.color)
+                        .shadow(
+                            color: appState.style.currentLineGlow
+                                ? appState.style.currentLineColor.color.opacity(0.65)
+                                : .clear,
+                            radius: appState.style.currentLineGlow ? 5 : 0
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(
+                            "a60_preview_\(appState.style.a60AnimationStyle.rawValue)_\(previewCurrentLine)"
+                        )
+                        .transition(a60PreviewTransition)
+                }
+            }
+            .frame(height: 72)
+            .clipped()
+            .overlay(
+                Rectangle()
+                    .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+            )
+            .animation(a60PreviewAnimation, value: previewCurrentLine)
+        }
+    }
+
+    private var a60PreviewTransition: AnyTransition {
+        switch appState.style.a60AnimationStyle {
+        case .none:
+            return .identity
+        case .fade:
+            return .opacity
+        case .horizontalSlide:
+            return .asymmetric(
+                insertion: .move(edge: .trailing).combined(with: .opacity),
+                removal: .move(edge: .leading).combined(with: .opacity)
+            )
+        case .verticalSlide:
+            return .asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .top).combined(with: .opacity)
+            )
+        }
+    }
+
+    private var a60PreviewAnimation: Animation? {
+        guard appState.style.a60AnimationStyle != .none else { return nil }
+        let duration = max(0.18, 0.95 - appState.style.a60AnimationSpeed * 0.65)
+        return .easeInOut(duration: duration)
     }
 
     // MARK: - None 模式预览布局（只显示当前行）

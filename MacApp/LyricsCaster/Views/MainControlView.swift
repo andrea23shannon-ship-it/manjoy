@@ -437,7 +437,7 @@ struct MainControlView: View {
                 ZStack {
                     Color.black
 
-                    if let physicalCanvasSize = profile.previewPhysicalCanvasSize {
+                    if let physicalCanvasSize = profile.physicalCanvasSize {
                         MappedProjectionPhysicalPreviewView(
                             screenID: screenID,
                             physicalCanvasSize: physicalCanvasSize
