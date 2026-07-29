@@ -20,14 +20,18 @@ struct MappedProjectionOutputView: View {
                     ProjectionCalibrationView(profile: profile)
                 } else if profile.isMappingEnabled {
                     let usesA60ViewportLayout = profile.physicalCanvasSize != nil
+                    let layoutCanvasSize = profile.pixelCanvasSize ?? geometry.size
+                    let a60SharedTextWidth = profile.minimumPixelViewportWidth
 
                     ForEach(profile.slices.filter(\.isEnabled)) { slice in
                         MappedProjectionSliceView(
                             slice: slice,
                             outputSize: geometry.size,
+                            layoutCanvasSize: layoutCanvasSize,
                             boardMode: screenManager.boardMode,
                             compactBackgroundEffects: compactBackgroundEffects,
-                            usesA60ViewportLayout: usesA60ViewportLayout
+                            usesA60ViewportLayout: usesA60ViewportLayout,
+                            a60SharedTextWidth: a60SharedTextWidth
                         )
                     }
                 } else {
@@ -35,7 +39,8 @@ struct MappedProjectionOutputView: View {
                         boardMode: screenManager.boardMode,
                         compactBackgroundEffects: compactBackgroundEffects,
                         usesA60Layout: false,
-                        lyricsLayoutScale: 1
+                        lyricsLayoutScale: 1,
+                        a60TextWidth: nil
                     )
                         .environmentObject(appState)
                         .frame(width: geometry.size.width, height: geometry.size.height)
@@ -72,7 +77,8 @@ struct MappedProjectionPhysicalPreviewView: View {
                 in: geometry.size,
                 spacing: spacing
             )
-            let controllerCanvasSize = screenManager.screen(for: screenID)?.frame.size
+            let controllerCanvasSize = profile.pixelCanvasSize
+                ?? screenManager.screen(for: screenID)?.frame.size
                 ?? CGSize(
                     width: ProjectionMappingProfile.sourceCanvasWidth,
                     height: ProjectionMappingProfile.sourceCanvasHeight
@@ -97,7 +103,8 @@ struct MappedProjectionPhysicalPreviewView: View {
                         displaySize: previewSize,
                         boardMode: screenManager.boardMode,
                         compactBackgroundEffects: compactBackgroundEffects,
-                        usesA60ViewportLayout: true
+                        usesA60ViewportLayout: true,
+                        a60SharedTextWidth: profile.minimumPixelViewportWidth
                     )
                     .environmentObject(appState)
                     .frame(width: previewSize.width, height: previewSize.height)
@@ -182,6 +189,7 @@ private struct ProjectionSourceView: View {
     let compactBackgroundEffects: Bool
     let usesA60Layout: Bool
     let lyricsLayoutScale: CGFloat
+    let a60TextWidth: CGFloat?
 
     @ViewBuilder
     var body: some View {
@@ -193,7 +201,8 @@ private struct ProjectionSourceView: View {
             LyricsProjectionView(
                 compactBackgroundEffects: compactBackgroundEffects,
                 usesA60Layout: usesA60Layout,
-                layoutScale: lyricsLayoutScale
+                layoutScale: lyricsLayoutScale,
+                a60TextWidth: a60TextWidth
             )
                 .environmentObject(appState)
                 .ignoresSafeArea()
@@ -204,9 +213,11 @@ private struct ProjectionSourceView: View {
 private struct MappedProjectionSliceView: View {
     let slice: ProjectionSlice
     let outputSize: CGSize
+    let layoutCanvasSize: CGSize
     let boardMode: Bool
     let compactBackgroundEffects: Bool
     let usesA60ViewportLayout: Bool
+    let a60SharedTextWidth: CGFloat?
 
     var body: some View {
         let destinationRect = CGRect(
@@ -215,14 +226,19 @@ private struct MappedProjectionSliceView: View {
             width: slice.destinationRect.width * outputSize.width,
             height: slice.destinationRect.height * outputSize.height
         )
+        let layoutSize = CGSize(
+            width: slice.destinationRect.width * layoutCanvasSize.width,
+            height: slice.destinationRect.height * layoutCanvasSize.height
+        )
 
         ProjectionSliceContentView(
             slice: slice,
-            layoutSize: destinationRect.size,
+            layoutSize: layoutSize,
             displaySize: destinationRect.size,
             boardMode: boardMode,
             compactBackgroundEffects: compactBackgroundEffects,
-            usesA60ViewportLayout: usesA60ViewportLayout
+            usesA60ViewportLayout: usesA60ViewportLayout,
+            a60SharedTextWidth: a60SharedTextWidth
         )
         .frame(width: destinationRect.width, height: destinationRect.height)
         .clipped()
@@ -239,6 +255,7 @@ private struct ProjectionSliceContentView: View {
     let boardMode: Bool
     let compactBackgroundEffects: Bool
     let usesA60ViewportLayout: Bool
+    let a60SharedTextWidth: CGFloat?
 
     @ViewBuilder
     var body: some View {
@@ -260,7 +277,8 @@ private struct ProjectionSliceContentView: View {
                 boardMode: boardMode,
                 compactBackgroundEffects: compactBackgroundEffects,
                 usesA60Layout: !boardMode,
-                lyricsLayoutScale: 1
+                lyricsLayoutScale: 1,
+                a60TextWidth: a60SharedTextWidth
             )
             .environmentObject(appState)
             .frame(width: layoutSize.width, height: layoutSize.height)
@@ -296,7 +314,8 @@ private struct ProjectionSliceContentView: View {
                 boardMode: boardMode,
                 compactBackgroundEffects: compactBackgroundEffects,
                 usesA60Layout: false,
-                lyricsLayoutScale: 1
+                lyricsLayoutScale: 1,
+                a60TextWidth: nil
             )
             .environmentObject(appState)
             .frame(width: sourceCanvas.width, height: sourceCanvas.height)

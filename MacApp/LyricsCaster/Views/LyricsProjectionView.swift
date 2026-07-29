@@ -2185,6 +2185,7 @@ struct LyricsProjectionView: View {
     var compactBackgroundEffects = false
     var usesA60Layout = false
     var layoutScale: CGFloat = 1
+    var a60TextWidth: CGFloat?
 
     // 律动动画状态
     @State private var pulseScale: CGFloat = 1.0
@@ -2377,18 +2378,33 @@ struct LyricsProjectionView: View {
     }
 
     // MARK: - 等待状态
+    @ViewBuilder
     private var waitingView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "music.note.list")
-                .font(.system(size: 60))
-                .foregroundColor(.white.opacity(0.3))
-            Text("等待歌词...")
-                .font(.system(size: 28, weight: .light))
-                .foregroundColor(.white.opacity(0.3))
-            if !appState.isPhoneConnected {
-                Text("请连接手机")
-                    .font(.system(size: 18))
+        if usesA60Layout {
+            HStack(spacing: 8) {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 22))
                     .foregroundColor(.white.opacity(0.2))
+                Text(appState.isPhoneConnected ? "等待歌词..." : "等待歌词 · 请连接手机")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundColor(.white.opacity(0.34))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+            }
+            .padding(.horizontal, 10)
+        } else {
+            VStack(spacing: 16) {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 60))
+                    .foregroundColor(.white.opacity(0.3))
+                Text("等待歌词...")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundColor(.white.opacity(0.3))
+                if !appState.isPhoneConnected {
+                    Text("请连接手机")
+                        .font(.system(size: 18))
+                        .foregroundColor(.white.opacity(0.2))
+                }
             }
         }
     }
@@ -2454,9 +2470,24 @@ struct LyricsProjectionView: View {
     private func a60LyricsView(style: LyricsStyle, currentIdx: Int) -> some View {
         GeometryReader { geometry in
             let horizontalPadding = max(4, style.padding)
+            let textViewportWidth = min(
+                geometry.size.width,
+                a60TextWidth ?? geometry.size.width
+            )
             let availableTextWidth = max(
                 1,
-                geometry.size.width - horizontalPadding * 2
+                textViewportWidth - horizontalPadding * 2
+            )
+            let hasTranslation = style.showTranslation
+                && currentIdx >= 0
+                && currentIdx < appState.lyrics.count
+                && !(appState.lyrics[currentIdx].translation?.isEmpty ?? true)
+            let heightLimitedFontSize = max(
+                8,
+                min(
+                    style.fontSize,
+                    geometry.size.height * (hasTranslation ? 0.40 : 0.62)
+                )
             )
 
             ZStack {
@@ -2467,6 +2498,7 @@ struct LyricsProjectionView: View {
                         a60Text(
                             line.text,
                             style: style,
+                            baseFontSize: heightLimitedFontSize,
                             fontScale: 1,
                             opacity: 1,
                             maxWidth: availableTextWidth
@@ -2478,6 +2510,7 @@ struct LyricsProjectionView: View {
                             a60Text(
                                 translation,
                                 style: style,
+                                baseFontSize: heightLimitedFontSize,
                                 fontScale: 0.55,
                                 opacity: 0.72,
                                 maxWidth: availableTextWidth
@@ -2506,12 +2539,13 @@ struct LyricsProjectionView: View {
     private func a60Text(
         _ text: String,
         style: LyricsStyle,
+        baseFontSize: CGFloat,
         fontScale: CGFloat,
         opacity: Double,
         maxWidth: CGFloat
     ) -> some View {
         Text(text)
-            .font(.custom(style.fontName, size: style.fontSize * fontScale))
+            .font(.custom(style.fontName, size: baseFontSize * fontScale))
             .fontWeight(style.fontWeight.swiftUI)
             .foregroundColor(style.currentLineColor.color.opacity(opacity))
             .shadow(

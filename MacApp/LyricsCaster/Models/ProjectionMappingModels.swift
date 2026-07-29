@@ -83,6 +83,7 @@ struct ProjectionMappingProfile: Codable, Equatable {
     static let sourceCanvasHeight: CGFloat = 1080
     static let sevenPanelThreeGroupsName = "7屏三组（2+3+2）"
     static let sevenPanelPhysicalCanvasSize = CGSize(width: 7, height: 0.65)
+    static let sevenPanelPixelCanvasSize = CGSize(width: 1792, height: 80)
 
     var name: String
     var isMappingEnabled: Bool
@@ -93,6 +94,21 @@ struct ProjectionMappingProfile: Codable, Equatable {
             return nil
         }
         return Self.sevenPanelPhysicalCanvasSize
+    }
+
+    var pixelCanvasSize: CGSize? {
+        guard isMappingEnabled, name == Self.sevenPanelThreeGroupsName else {
+            return nil
+        }
+        return Self.sevenPanelPixelCanvasSize
+    }
+
+    var minimumPixelViewportWidth: CGFloat? {
+        guard let canvasSize = pixelCanvasSize else { return nil }
+        return slices
+            .filter(\.isEnabled)
+            .map { CGFloat($0.destinationRect.width) * canvasSize.width }
+            .min()
     }
 
     static func fullScreen() -> ProjectionMappingProfile {
