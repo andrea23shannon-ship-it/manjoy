@@ -31,6 +31,7 @@ final class ScreenManager: ObservableObject {
 
     weak var appState: AppState? {
         didSet {
+            guard appState !== oldValue else { return }
             activateAutoProjectionAfterLaunchIfNeeded()
         }
     }
@@ -59,6 +60,7 @@ final class ScreenManager: ObservableObject {
     private var screenObserver: Any?
     private var profilesSaveWorkItem: DispatchWorkItem?
     private var sessionSequence: UInt64 = 0
+    private var deferredProjectionGeneration: UInt64 = 0
     private var wasProjectingBeforeDisconnect = false
 
     init() {
@@ -287,6 +289,7 @@ final class ScreenManager: ObservableObject {
     // MARK: - 多屏投影
 
     func startProjection(appState: AppState) {
+        invalidateDeferredProjectionRequests()
         boardMode = false
         wasProjectingBeforeDisconnect = false
         presentProjectionOnAllScreens(appState: appState)
@@ -310,7 +313,8 @@ final class ScreenManager: ObservableObject {
     }
 
     func closeProjection() {
-        for screenID in activeProjectionScreenIDs {
+        // 全量隐藏所有保留窗口，避免热插拔后会话与活动 ID 短暂不同步时留下画面。
+        for screenID in projectionSessions.keys {
             hideProjectionWindow(for: screenID)
         }
         activeProjectionScreenIDs = []
@@ -319,8 +323,10 @@ final class ScreenManager: ObservableObject {
     }
 
     func stopProjectionManually() {
+        invalidateDeferredProjectionRequests()
         wasProjectingBeforeDisconnect = false
         closeProjection()
+        appState?.addLog("已手动停止全部投影")
     }
 
     func toggleProjection(appState: AppState) {
@@ -480,10 +486,12 @@ final class ScreenManager: ObservableObject {
 
         let isReconnect = wasProjectingBeforeDisconnect
         wasProjectingBeforeDisconnect = false
+        let requestGeneration = nextDeferredProjectionGeneration()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak appState] in
             guard
                 let self = self,
                 let appState = appState,
+                self.deferredProjectionGeneration == requestGeneration,
                 self.hasExternalScreen,
                 !self.isProjecting
             else {
@@ -500,10 +508,12 @@ final class ScreenManager: ObservableObject {
 
     private func activateAutoProjectionAfterLaunchIfNeeded() {
         guard autoProjection, hasExternalScreen, !isProjecting else { return }
+        let requestGeneration = nextDeferredProjectionGeneration()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard
                 let self = self,
                 let appState = self.appState,
+                self.deferredProjectionGeneration == requestGeneration,
                 self.autoProjection,
                 self.hasExternalScreen,
                 !self.isProjecting
@@ -513,5 +523,14 @@ final class ScreenManager: ObservableObject {
             self.startProjection(appState: appState)
             appState.addLog("启动时检测到 \(self.externalScreens.count) 块外接屏，已自动投影")
         }
+    }
+
+    private func nextDeferredProjectionGeneration() -> UInt64 {
+        deferredProjectionGeneration &+= 1
+        return deferredProjectionGeneration
+    }
+
+    private func invalidateDeferredProjectionRequests() {
+        deferredProjectionGeneration &+= 1
     }
 }
