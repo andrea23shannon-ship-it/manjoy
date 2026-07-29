@@ -19,16 +19,15 @@ struct MappedProjectionOutputView: View {
                 if honorsCalibrationMode && screenManager.isCalibrationEnabled(for: screenID) {
                     ProjectionCalibrationView(profile: profile)
                 } else if profile.isMappingEnabled {
+                    let usesA60ViewportLayout = profile.physicalCanvasSize != nil
+
                     ForEach(profile.slices.filter(\.isEnabled)) { slice in
                         MappedProjectionSliceView(
                             slice: slice,
                             outputSize: geometry.size,
                             boardMode: screenManager.boardMode,
                             compactBackgroundEffects: compactBackgroundEffects,
-                            physicalAspectRatio: physicalAspectRatio(
-                                for: slice,
-                                canvasSize: profile.physicalCanvasSize
-                            )
+                            usesA60ViewportLayout: usesA60ViewportLayout
                         )
                     }
                 } else {
@@ -50,17 +49,6 @@ struct MappedProjectionOutputView: View {
             .clipped()
         }
         .background(Color.black)
-    }
-
-    private func physicalAspectRatio(
-        for slice: ProjectionSlice,
-        canvasSize: CGSize?
-    ) -> CGFloat? {
-        guard let canvasSize else { return nil }
-        let width = CGFloat(slice.destinationRect.width) * canvasSize.width
-        let height = CGFloat(slice.destinationRect.height) * canvasSize.height
-        guard width > 0, height > 0 else { return nil }
-        return width / height
     }
 }
 
@@ -84,10 +72,19 @@ struct MappedProjectionPhysicalPreviewView: View {
                 in: geometry.size,
                 spacing: spacing
             )
+            let controllerCanvasSize = screenManager.screen(for: screenID)?.frame.size
+                ?? CGSize(
+                    width: ProjectionMappingProfile.sourceCanvasWidth,
+                    height: ProjectionMappingProfile.sourceCanvasHeight
+                )
 
             VStack(spacing: spacing) {
                 ForEach(Array(slices.enumerated()), id: \.element.id) { index, slice in
                     let physicalSize = physicalSize(for: slice)
+                    let controllerViewportSize = destinationSize(
+                        for: slice,
+                        in: controllerCanvasSize
+                    )
                     let previewSize = CGSize(
                         width: physicalSize.width * scale,
                         height: physicalSize.height * scale
@@ -96,10 +93,11 @@ struct MappedProjectionPhysicalPreviewView: View {
 
                     ProjectionSliceContentView(
                         slice: slice,
-                        destinationSize: previewSize,
+                        layoutSize: controllerViewportSize,
+                        displaySize: previewSize,
                         boardMode: screenManager.boardMode,
                         compactBackgroundEffects: compactBackgroundEffects,
-                        physicalAspectRatio: physicalSize.width / physicalSize.height
+                        usesA60ViewportLayout: true
                     )
                     .environmentObject(appState)
                     .frame(width: previewSize.width, height: previewSize.height)
@@ -140,6 +138,16 @@ struct MappedProjectionPhysicalPreviewView: View {
                 0.01,
                 CGFloat(slice.destinationRect.height) * physicalCanvasSize.height
             )
+        )
+    }
+
+    private func destinationSize(
+        for slice: ProjectionSlice,
+        in canvasSize: CGSize
+    ) -> CGSize {
+        CGSize(
+            width: max(1, CGFloat(slice.destinationRect.width) * canvasSize.width),
+            height: max(1, CGFloat(slice.destinationRect.height) * canvasSize.height)
         )
     }
 
@@ -198,7 +206,7 @@ private struct MappedProjectionSliceView: View {
     let outputSize: CGSize
     let boardMode: Bool
     let compactBackgroundEffects: Bool
-    let physicalAspectRatio: CGFloat?
+    let usesA60ViewportLayout: Bool
 
     var body: some View {
         let destinationRect = CGRect(
@@ -210,10 +218,11 @@ private struct MappedProjectionSliceView: View {
 
         ProjectionSliceContentView(
             slice: slice,
-            destinationSize: destinationRect.size,
+            layoutSize: destinationRect.size,
+            displaySize: destinationRect.size,
             boardMode: boardMode,
             compactBackgroundEffects: compactBackgroundEffects,
-            physicalAspectRatio: physicalAspectRatio
+            usesA60ViewportLayout: usesA60ViewportLayout
         )
         .frame(width: destinationRect.width, height: destinationRect.height)
         .clipped()
@@ -225,20 +234,48 @@ private struct ProjectionSliceContentView: View {
     @EnvironmentObject private var appState: AppState
 
     let slice: ProjectionSlice
-    let destinationSize: CGSize
+    let layoutSize: CGSize
+    let displaySize: CGSize
     let boardMode: Bool
     let compactBackgroundEffects: Bool
-    let physicalAspectRatio: CGFloat?
+    let usesA60ViewportLayout: Bool
 
+    @ViewBuilder
     var body: some View {
-        let usesA60Layout = physicalAspectRatio != nil && !boardMode
-        let sourceCanvas = sourceCanvasSize(
-            physicalAspectRatio: physicalAspectRatio,
-            usesA60Layout: usesA60Layout
-        )
-        let lyricsLayoutScale = min(
-            sourceCanvas.width / ProjectionMappingProfile.sourceCanvasWidth,
-            sourceCanvas.height / ProjectionMappingProfile.sourceCanvasHeight
+        if usesA60ViewportLayout {
+            directViewportContent
+        } else {
+            mappedSourceContent
+        }
+    }
+
+    private var directViewportContent: some View {
+        let horizontalScale = displaySize.width / max(1, layoutSize.width)
+        let verticalScale = displaySize.height / max(1, layoutSize.height)
+
+        return ZStack {
+            Color.black
+
+            ProjectionSourceView(
+                boardMode: boardMode,
+                compactBackgroundEffects: compactBackgroundEffects,
+                usesA60Layout: !boardMode,
+                lyricsLayoutScale: 1
+            )
+            .environmentObject(appState)
+            .frame(width: layoutSize.width, height: layoutSize.height)
+        }
+        .frame(width: layoutSize.width, height: layoutSize.height)
+        .clipped()
+        .scaleEffect(x: horizontalScale, y: verticalScale)
+        .frame(width: displaySize.width, height: displaySize.height)
+        .clipped()
+    }
+
+    private var mappedSourceContent: some View {
+        let sourceCanvas = CGSize(
+            width: ProjectionMappingProfile.sourceCanvasWidth,
+            height: ProjectionMappingProfile.sourceCanvasHeight
         )
         let sourceRect = CGRect(
             x: slice.sourceRect.x * sourceCanvas.width,
@@ -248,18 +285,18 @@ private struct ProjectionSliceContentView: View {
         )
         let scales = scaleFactors(
             sourceSize: sourceRect.size,
-            destinationSize: destinationSize,
-            mode: usesA60Layout ? .stretch : slice.scalingMode
+            destinationSize: displaySize,
+            mode: slice.scalingMode
         )
 
-        ZStack {
+        return ZStack {
             Color.black
 
             ProjectionSourceView(
                 boardMode: boardMode,
                 compactBackgroundEffects: compactBackgroundEffects,
-                usesA60Layout: usesA60Layout,
-                lyricsLayoutScale: lyricsLayoutScale
+                usesA60Layout: false,
+                lyricsLayoutScale: 1
             )
             .environmentObject(appState)
             .frame(width: sourceCanvas.width, height: sourceCanvas.height)
@@ -272,36 +309,8 @@ private struct ProjectionSliceContentView: View {
             .clipped()
             .scaleEffect(x: scales.x, y: scales.y)
         }
-        .frame(width: destinationSize.width, height: destinationSize.height)
+        .frame(width: displaySize.width, height: displaySize.height)
         .clipped()
-    }
-
-    private func sourceCanvasSize(
-        physicalAspectRatio: CGFloat?,
-        usesA60Layout: Bool
-    ) -> CGSize {
-        let referenceSize = CGSize(
-            width: ProjectionMappingProfile.sourceCanvasWidth,
-            height: ProjectionMappingProfile.sourceCanvasHeight
-        )
-        guard usesA60Layout,
-              let physicalAspectRatio,
-              physicalAspectRatio > 0 else {
-            return referenceSize
-        }
-
-        let referenceAspectRatio = referenceSize.width / referenceSize.height
-        if physicalAspectRatio >= referenceAspectRatio {
-            return CGSize(
-                width: referenceSize.width,
-                height: referenceSize.width / physicalAspectRatio
-            )
-        }
-
-        return CGSize(
-            width: referenceSize.height * physicalAspectRatio,
-            height: referenceSize.height
-        )
     }
 
     private func scaleFactors(
