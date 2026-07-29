@@ -47,6 +47,109 @@ struct MappedProjectionOutputView: View {
     }
 }
 
+struct MappedProjectionPhysicalPreviewView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var screenManager: ScreenManager
+
+    let screenID: UInt32
+    let physicalCanvasSize: CGSize
+    var compactBackgroundEffects = true
+
+    var body: some View {
+        GeometryReader { geometry in
+            let profile = screenManager.profile(for: screenID)
+            let slices = profile.slices
+                .filter(\.isEnabled)
+                .sorted { $0.destinationRect.x < $1.destinationRect.x }
+            let spacing: CGFloat = 8
+            let scale = physicalScale(
+                for: slices,
+                in: geometry.size,
+                spacing: spacing
+            )
+
+            VStack(spacing: spacing) {
+                ForEach(Array(slices.enumerated()), id: \.element.id) { index, slice in
+                    let physicalSize = physicalSize(for: slice)
+                    let previewSize = CGSize(
+                        width: physicalSize.width * scale,
+                        height: physicalSize.height * scale
+                    )
+                    let color = ProjectionSlicePalette.color(at: index)
+
+                    ProjectionSliceContentView(
+                        slice: slice,
+                        destinationSize: previewSize,
+                        boardMode: screenManager.boardMode,
+                        compactBackgroundEffects: compactBackgroundEffects
+                    )
+                    .environmentObject(appState)
+                    .frame(width: previewSize.width, height: previewSize.height)
+                    .overlay(
+                        ZStack(alignment: .topLeading) {
+                            Rectangle()
+                                .stroke(color, lineWidth: 2)
+                            Text(
+                                "\(slice.name) · \(metersText(physicalSize.width))m × \(metersText(physicalSize.height))m"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .background(color.opacity(0.88))
+                        }
+                    )
+                }
+            }
+            .frame(
+                width: geometry.size.width,
+                height: geometry.size.height,
+                alignment: .center
+            )
+        }
+        .background(Color.black)
+        .clipped()
+    }
+
+    private func physicalSize(for slice: ProjectionSlice) -> CGSize {
+        CGSize(
+            width: max(
+                0.01,
+                CGFloat(slice.destinationRect.width) * physicalCanvasSize.width
+            ),
+            height: max(
+                0.01,
+                CGFloat(slice.destinationRect.height) * physicalCanvasSize.height
+            )
+        )
+    }
+
+    private func physicalScale(
+        for slices: [ProjectionSlice],
+        in availableSize: CGSize,
+        spacing: CGFloat
+    ) -> CGFloat {
+        guard !slices.isEmpty else { return 1 }
+
+        let sizes = slices.map(physicalSize(for:))
+        let widestGroup = sizes.map(\.width).max() ?? 1
+        let totalHeight = sizes.reduce(CGFloat.zero) { $0 + $1.height }
+        let totalSpacing = spacing * CGFloat(max(0, sizes.count - 1))
+        let horizontalScale = max(1, availableSize.width - 24) / max(0.01, widestGroup)
+        let verticalScale = max(1, availableSize.height - 24 - totalSpacing)
+            / max(0.01, totalHeight)
+        return max(0.01, min(horizontalScale, verticalScale))
+    }
+
+    private func metersText(_ value: CGFloat) -> String {
+        if abs(value.rounded() - value) < 0.001 {
+            return "\(Int(value.rounded()))"
+        }
+        return String(format: "%.2f", Double(value))
+    }
+}
+
 private struct ProjectionSourceView: View {
     @EnvironmentObject private var appState: AppState
     let boardMode: Bool
@@ -67,10 +170,36 @@ private struct ProjectionSourceView: View {
 }
 
 private struct MappedProjectionSliceView: View {
+    let slice: ProjectionSlice
+    let outputSize: CGSize
+    let boardMode: Bool
+    let compactBackgroundEffects: Bool
+
+    var body: some View {
+        let destinationRect = CGRect(
+            x: slice.destinationRect.x * outputSize.width,
+            y: slice.destinationRect.y * outputSize.height,
+            width: slice.destinationRect.width * outputSize.width,
+            height: slice.destinationRect.height * outputSize.height
+        )
+
+        ProjectionSliceContentView(
+            slice: slice,
+            destinationSize: destinationRect.size,
+            boardMode: boardMode,
+            compactBackgroundEffects: compactBackgroundEffects
+        )
+        .frame(width: destinationRect.width, height: destinationRect.height)
+        .clipped()
+        .position(x: destinationRect.midX, y: destinationRect.midY)
+    }
+}
+
+private struct ProjectionSliceContentView: View {
     @EnvironmentObject private var appState: AppState
 
     let slice: ProjectionSlice
-    let outputSize: CGSize
+    let destinationSize: CGSize
     let boardMode: Bool
     let compactBackgroundEffects: Bool
 
@@ -85,15 +214,9 @@ private struct MappedProjectionSliceView: View {
             width: slice.sourceRect.width * sourceCanvas.width,
             height: slice.sourceRect.height * sourceCanvas.height
         )
-        let destinationRect = CGRect(
-            x: slice.destinationRect.x * outputSize.width,
-            y: slice.destinationRect.y * outputSize.height,
-            width: slice.destinationRect.width * outputSize.width,
-            height: slice.destinationRect.height * outputSize.height
-        )
         let scales = scaleFactors(
             sourceSize: sourceRect.size,
-            destinationSize: destinationRect.size,
+            destinationSize: destinationSize,
             mode: slice.scalingMode
         )
 
@@ -104,20 +227,19 @@ private struct MappedProjectionSliceView: View {
                 boardMode: boardMode,
                 compactBackgroundEffects: compactBackgroundEffects
             )
-                .environmentObject(appState)
-                .frame(width: sourceCanvas.width, height: sourceCanvas.height)
-                .offset(x: -sourceRect.minX, y: -sourceRect.minY)
-                .frame(
-                    width: sourceRect.width,
-                    height: sourceRect.height,
-                    alignment: .topLeading
-                )
-                .clipped()
-                .scaleEffect(x: scales.x, y: scales.y)
+            .environmentObject(appState)
+            .frame(width: sourceCanvas.width, height: sourceCanvas.height)
+            .offset(x: -sourceRect.minX, y: -sourceRect.minY)
+            .frame(
+                width: sourceRect.width,
+                height: sourceRect.height,
+                alignment: .topLeading
+            )
+            .clipped()
+            .scaleEffect(x: scales.x, y: scales.y)
         }
-        .frame(width: destinationRect.width, height: destinationRect.height)
+        .frame(width: destinationSize.width, height: destinationSize.height)
         .clipped()
-        .position(x: destinationRect.midX, y: destinationRect.midY)
     }
 
     private func scaleFactors(

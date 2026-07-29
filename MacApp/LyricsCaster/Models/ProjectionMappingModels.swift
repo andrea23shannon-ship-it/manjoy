@@ -81,10 +81,19 @@ struct ProjectionSlice: Identifiable, Codable, Equatable {
 struct ProjectionMappingProfile: Codable, Equatable {
     static let sourceCanvasWidth: CGFloat = 1920
     static let sourceCanvasHeight: CGFloat = 1080
+    static let sevenPanelThreeGroupsName = "7屏三组（2+3+2）"
+    static let sevenPanelPhysicalCanvasSize = CGSize(width: 7, height: 0.65)
 
     var name: String
     var isMappingEnabled: Bool
     var slices: [ProjectionSlice]
+
+    var previewPhysicalCanvasSize: CGSize? {
+        guard isMappingEnabled, name == Self.sevenPanelThreeGroupsName else {
+            return nil
+        }
+        return Self.sevenPanelPhysicalCanvasSize
+    }
 
     static func fullScreen() -> ProjectionMappingProfile {
         ProjectionMappingProfile(
@@ -99,7 +108,7 @@ struct ProjectionMappingProfile: Codable, Equatable {
     static func sevenPanelThreeGroups() -> ProjectionMappingProfile {
         let panelWidth = 1.0 / 7.0
         return ProjectionMappingProfile(
-            name: "7屏三组（2+3+2）",
+            name: sevenPanelThreeGroupsName,
             isMappingEnabled: true,
             slices: [
                 ProjectionSlice(

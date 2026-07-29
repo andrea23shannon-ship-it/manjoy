@@ -437,15 +437,24 @@ struct MainControlView: View {
                 ZStack {
                     Color.black
 
-                    MappedProjectionOutputView(
-                        screenID: screenID,
-                        showsMappingGuides: profile.isMappingEnabled,
-                        honorsCalibrationMode: false,
-                        compactBackgroundEffects: true
-                    )
-                    .environmentObject(appState)
-                    .environmentObject(screenManager)
-                    .frame(width: fittedWidth, height: fittedHeight)
+                    if let physicalCanvasSize = profile.previewPhysicalCanvasSize {
+                        MappedProjectionPhysicalPreviewView(
+                            screenID: screenID,
+                            physicalCanvasSize: physicalCanvasSize
+                        )
+                        .environmentObject(appState)
+                        .environmentObject(screenManager)
+                    } else {
+                        MappedProjectionOutputView(
+                            screenID: screenID,
+                            showsMappingGuides: profile.isMappingEnabled,
+                            honorsCalibrationMode: false,
+                            compactBackgroundEffects: true
+                        )
+                        .environmentObject(appState)
+                        .environmentObject(screenManager)
+                        .frame(width: fittedWidth, height: fittedHeight)
+                    }
                 }
                 .frame(
                     width: geometry.size.width,
