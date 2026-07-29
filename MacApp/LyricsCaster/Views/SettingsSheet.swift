@@ -104,7 +104,7 @@ struct SettingsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("自动投影")
                         .font(.callout)
-                    Text("检测到投影仪（外接屏幕）接入时，自动开始投影")
+                    Text("检测到投影仪或 LED 屏接入时，自动向全部外接屏投影")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }

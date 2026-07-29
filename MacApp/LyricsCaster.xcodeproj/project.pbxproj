@@ -26,6 +26,9 @@
 		AA1B2C3D4E5F6A7B8C9D0E12 /* VoiceCalibrationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E14 /* VoiceCalibrationService.swift */; };
 		AA1B2C3D4E5F6A7B8C9D0E13 /* LyricsMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E15 /* LyricsMatcher.swift */; };
 		AA1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets */; };
+		AA1B2C3D4E5F6A7B8C9D0E31 /* ProjectionMappingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E31 /* ProjectionMappingModels.swift */; };
+		AA1B2C3D4E5F6A7B8C9D0E32 /* MappedProjectionOutputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E32 /* MappedProjectionOutputView.swift */; };
+		AA1B2C3D4E5F6A7B8C9D0E33 /* ScreenMappingEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B2C3D4E5F6A7B8C9D0E33 /* ScreenMappingEditorSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +53,9 @@
 		BB1B2C3D4E5F6A7B8C9D0E14 /* VoiceCalibrationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCalibrationService.swift; sourceTree = "<group>"; };
 		BB1B2C3D4E5F6A7B8C9D0E15 /* LyricsMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsMatcher.swift; sourceTree = "<group>"; };
 		BB1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BB1B2C3D4E5F6A7B8C9D0E31 /* ProjectionMappingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectionMappingModels.swift; sourceTree = "<group>"; };
+		BB1B2C3D4E5F6A7B8C9D0E32 /* MappedProjectionOutputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MappedProjectionOutputView.swift; sourceTree = "<group>"; };
+		BB1B2C3D4E5F6A7B8C9D0E33 /* ScreenMappingEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenMappingEditorSheet.swift; sourceTree = "<group>"; };
 		BB1B2C3D4E5F6A7B8C9D0E99 /* LyricsCaster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LyricsCaster.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -93,6 +99,7 @@
 			children = (
 				BB1B2C3D4E5F6A7B8C9D0E02 /* LyricsModels.swift */,
 				BB1B2C3D4E5F6A7B8C9D0E03 /* AppState.swift */,
+				BB1B2C3D4E5F6A7B8C9D0E31 /* ProjectionMappingModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -121,6 +128,8 @@
 				BB1B2C3D4E5F6A7B8C9D0E07 /* LyricsProjectionView.swift */,
 				BB1B2C3D4E5F6A7B8C9D0E20 /* OpenMicBoardView.swift */,
 				BB1B2C3D4E5F6A7B8C9D0E12 /* StandbyImageSheet.swift */,
+				BB1B2C3D4E5F6A7B8C9D0E32 /* MappedProjectionOutputView.swift */,
+				BB1B2C3D4E5F6A7B8C9D0E33 /* ScreenMappingEditorSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -227,6 +236,9 @@
 				AA1B2C3D4E5F6A7B8C9D0E11 /* FontManager.swift in Sources */,
 				AA1B2C3D4E5F6A7B8C9D0E12 /* VoiceCalibrationService.swift in Sources */,
 				AA1B2C3D4E5F6A7B8C9D0E13 /* LyricsMatcher.swift in Sources */,
+				AA1B2C3D4E5F6A7B8C9D0E31 /* ProjectionMappingModels.swift in Sources */,
+				AA1B2C3D4E5F6A7B8C9D0E32 /* MappedProjectionOutputView.swift in Sources */,
+				AA1B2C3D4E5F6A7B8C9D0E33 /* ScreenMappingEditorSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

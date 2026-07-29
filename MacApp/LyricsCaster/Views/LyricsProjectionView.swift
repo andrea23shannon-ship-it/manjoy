@@ -1,7 +1,7 @@
 // LyricsProjectionView.swift
 // Mac端 - 歌词投影视图
-// 全屏显示在投影仪上，支持多种动画效果
-// 通过HDMI连接投影仪，在第二屏幕全屏显示
+// 全屏显示在投影仪或 LED 屏上，支持多种动画效果
+// 每块外接屏幕由 ScreenManager 建立独立投影窗口
 
 import SwiftUI
 import QuartzCore
@@ -2182,6 +2182,8 @@ struct KTLineItem: Identifiable {
 struct LyricsProjectionView: View {
     @EnvironmentObject var appState: AppState
 
+    var compactBackgroundEffects = false
+
     // 律动动画状态
     @State private var pulseScale: CGFloat = 1.0
     @State private var wavePhase: Double = 0
@@ -2325,19 +2327,19 @@ struct LyricsProjectionView: View {
            !appState.lyrics.isEmpty {
             switch appState.effectiveBackgroundAnimation {
             case .starrySky:
-                StarfieldBackground()
+                StarfieldBackground(compact: compactBackgroundEffects)
                     .equatable()
                     .ignoresSafeArea()
             case .snowfall:
-                SnowfallBackground()
+                SnowfallBackground(compact: compactBackgroundEffects)
                     .equatable()
                     .ignoresSafeArea()
             case .fallingLeaves:
-                FallingLeavesBackground()
+                FallingLeavesBackground(compact: compactBackgroundEffects)
                     .equatable()
                     .ignoresSafeArea()
             case .random:
-                StarfieldBackground()
+                StarfieldBackground(compact: compactBackgroundEffects)
                     .equatable()
                     .ignoresSafeArea()
             }

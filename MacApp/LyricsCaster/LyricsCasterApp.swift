@@ -5,7 +5,7 @@
 // 1. 歌手手机上运行 LyricsSinger App（搜索/显示歌词）
 // 2. 手机通过 MultipeerConnectivity 将歌词实时发送到Mac
 // 3. Mac 接收歌词，应用自定义样式（字体/颜色/背景/动画）
-// 4. Mac 检测外接投影仪（副屏），自动在副屏全屏显示歌词
+// 4. Mac 检测全部外接屏幕，为每块屏幕建立独立全屏投影与映射
 //
 // MultipeerConnectivity 走 WiFi直连 + 蓝牙，完全绕过HTTP代理
 
@@ -31,6 +31,7 @@ struct LyricsCasterApp: App {
                 .frame(minWidth: 600, idealWidth: 900, minHeight: 450, idealHeight: 600)
                 .preferredColorScheme(.dark)
                 .onAppear {
+                    screenManager.positionControlWindowOnPrimaryScreenIfNeeded()
                     setupServer()
                     setupAPIConfig()
                     // 将 AppState 注入 ScreenManager（用于自动投影）

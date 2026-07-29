@@ -53,6 +53,7 @@ struct MainControlView: View {
     @State private var showStyleEditor = false
     @State private var showStandbyManager = false
     @State private var showSettings = false
+    @State private var showScreenMappingEditor = false
 
     var body: some View {
         // 主界面全宽布局
@@ -106,6 +107,11 @@ struct MainControlView: View {
                     .environmentObject(appState)
                     .environmentObject(screenManager)
             }
+            .sheet(isPresented: $showScreenMappingEditor) {
+                ScreenMappingEditorSheet()
+                    .environmentObject(appState)
+                    .environmentObject(screenManager)
+            }
     }
 
     // MARK: - 投影按钮
@@ -115,24 +121,24 @@ struct MainControlView: View {
             // 有外接屏幕
             if screenManager.isProjecting {
                 Button(action: { screenManager.stopProjectionManually() }) {
-                    Label("停止投影", systemImage: "rectangle.on.rectangle.slash")
+                    Label("停止全部投影", systemImage: "rectangle.on.rectangle.slash")
                 }
-                .help("停止在投影仪上显示歌词")
+                .help("停止所有外接屏幕上的歌词画面")
                 .accentColor(.red)
             } else {
                 Button(action: { screenManager.startProjection(appState: appState) }) {
-                    Label("开始投影", systemImage: "rectangle.on.rectangle")
+                    Label("开始全部投影", systemImage: "rectangle.on.rectangle")
                 }
-                .help("在投影仪上全屏显示歌词")
+                .help("在所有外接屏幕上显示歌词画面")
                 .accentColor(.blue)
             }
         } else {
             // 无外接屏幕
             Button(action: {}) {
-                Label("无投影仪", systemImage: "display.trianglebadge.exclamationmark")
+                Label("无外接屏", systemImage: "display.trianglebadge.exclamationmark")
             }
             .disabled(true)
-            .help("请连接投影仪（外接屏幕）后再投影")
+            .help("连接投影仪或 LED 屏幕后可开始投影")
         }
     }
 
@@ -143,7 +149,7 @@ struct MainControlView: View {
             connectionCard
                 .padding()
 
-            // 投影仪状态卡片
+            // 外接屏幕状态卡片
             projectorCard
                 .padding(.horizontal)
                 .padding(.bottom, 8)
@@ -293,9 +299,9 @@ struct MainControlView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
-    // MARK: - 投影仪状态卡片
+    // MARK: - 外接屏幕状态卡片
     private var projectorCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: screenManager.hasExternalScreen ? "display.2" : "display.trianglebadge.exclamationmark")
                     .foregroundColor(screenManager.hasExternalScreen ? .green : .orange)
@@ -303,27 +309,15 @@ struct MainControlView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     if screenManager.hasExternalScreen {
-                        Text("检测到投影仪")
+                        Text("检测到 \(screenManager.externalScreens.count) 块外接屏")
                             .font(.subheadline.weight(.medium))
-                        // 如果有多个外接屏幕，显示选择器
-                        if screenManager.externalScreens.count > 1 {
-                            Picker("目标屏幕", selection: $screenManager.selectedScreenIndex) {
-                                ForEach(0..<screenManager.externalScreens.count, id: \.self) { i in
-                                    Text(screenManager.screenDescription(screenManager.externalScreens[i]))
-                                        .tag(i)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .labelsHidden()
-                        } else if let screen = screenManager.targetScreen {
-                            Text(screenManager.screenDescription(screen))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
+                        Text("投影仪与 LED 屏将分别输出，并各自保存画面映射")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     } else {
-                        Text("未检测到投影仪")
+                        Text("未检测到外接屏幕")
                             .font(.subheadline.weight(.medium))
-                        Text("请通过HDMI连接投影仪")
+                        Text("连接投影仪或 LED 屏后会自动识别")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -331,14 +325,19 @@ struct MainControlView: View {
 
                 Spacer()
 
-                // 投影开关按钮
                 if screenManager.hasExternalScreen {
+                    Button(action: { showScreenMappingEditor = true }) {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .compatibleBorderedStyle()
+                    .help("设置每块外接屏的输出范围与 LED 分组")
+
                     Button(action: {
                         screenManager.toggleProjection(appState: appState)
                     }) {
                         HStack(spacing: 4) {
                             Image(systemName: screenManager.isProjecting ? "stop.fill" : "play.fill")
-                            Text(screenManager.isProjecting ? "停止投影" : "开始投影")
+                            Text(screenManager.isProjecting ? "停止全部" : "开始全部")
                         }
                     }
                     .compatibleButtonStyle()
@@ -346,15 +345,51 @@ struct MainControlView: View {
                 }
             }
 
-            // 投影状态指示
-            if screenManager.isProjecting {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 6, height: 6)
-                    Text("正在投影中...")
-                        .font(.caption)
-                        .foregroundColor(.green)
+            if screenManager.hasExternalScreen {
+                VStack(spacing: 5) {
+                    ForEach(screenManager.externalScreens, id: \.self) { screen in
+                        let identifier = screenManager.screenID(for: screen)
+                        let profile = screenManager.profile(for: identifier)
+                        let pixelSize = screenManager.pixelSize(for: screen)
+
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(
+                                    screenManager.isProjecting(on: identifier)
+                                        ? Color.green
+                                        : Color.secondary.opacity(0.45)
+                                )
+                                .frame(width: 7, height: 7)
+                            Text(screen.localizedName)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                            Text("\(Int(pixelSize.width))×\(Int(pixelSize.height))")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Text(profile.name)
+                                .font(.caption2)
+                                .foregroundColor(profile.isMappingEnabled ? .blue : .secondary)
+                                .lineLimit(1)
+                            Text(
+                                screenManager.isProjecting(on: identifier)
+                                    ? "投影中"
+                                    : "未投影"
+                            )
+                            .font(.caption2)
+                            .foregroundColor(
+                                screenManager.isProjecting(on: identifier)
+                                    ? .green
+                                    : .secondary
+                            )
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(Color.black.opacity(0.035))
+                        )
+                    }
                 }
             }
         }
@@ -362,127 +397,103 @@ struct MainControlView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
-    // MARK: - 投影预览（与投影仪画面完全同步）
+    // MARK: - 多屏实时预览
     private var projectionPreviewPanel: some View {
-        VStack(spacing: 0) {
-            // 预览标签 + 缩放选择
+        Group {
+            if screenManager.externalScreens.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "display.trianglebadge.exclamationmark")
+                        .font(.system(size: 38))
+                        .foregroundColor(.secondary.opacity(0.7))
+                    Text("暂无外接屏幕")
+                        .font(.headline)
+                    Text("连接投影仪或 LED 屏后，这里会自动增加对应预览")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(
+                                .adaptive(minimum: 300, maximum: 620),
+                                spacing: 12,
+                                alignment: .top
+                            )
+                        ],
+                        alignment: .leading,
+                        spacing: 12
+                    ) {
+                        ForEach(screenManager.externalScreens, id: \.self) { screen in
+                            projectionPreviewCard(for: screen)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        }
+    }
+
+    private func projectionPreviewCard(for screen: NSScreen) -> some View {
+        let identifier = screenManager.screenID(for: screen)
+        let profile = screenManager.profile(for: identifier)
+        let pixelSize = screenManager.pixelSize(for: screen)
+        let aspectRatio = max(0.1, screen.frame.width / max(1, screen.frame.height))
+        let enabledSliceCount = profile.slices.filter(\.isEnabled).count
+
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(screenManager.isProjecting ? Color.green : Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(screenManager.isProjecting ? "投影中 - 实时预览" : "预览 - 未投影")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .fill(
+                        screenManager.isProjecting(on: identifier)
+                            ? Color.green
+                            : Color.orange
+                    )
+                    .frame(width: 7, height: 7)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(screen.localizedName)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Text("\(Int(pixelSize.width))×\(Int(pixelSize.height))")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
 
                 Spacer()
 
-                if let screen = screenManager.targetScreen {
-                    Text("\(Int(screen.frame.width))x\(Int(screen.frame.height))")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
-                }
-
-                // 缩放比例按钮组
-                HStack(spacing: 2) {
-                    ForEach([1.0, 0.7, 0.5, 0.3], id: \.self) { scale in
-                        Button("\(Int(scale * 100))%") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                screenManager.previewScale = scale
-                            }
-                        }
-                        .font(.caption2.weight(screenManager.previewScale == scale ? .bold : .regular))
-                        .foregroundColor(screenManager.previewScale == scale ? .white : .secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(screenManager.previewScale == scale ? Color.accentColor : Color.clear)
-                        )
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-
-            // 投影画面预览
-            // 核心原理：按投影仪的实际分辨率渲染内容，再等比缩小到预览区域
-            // 这样文字换行、布局和投影仪完全一致
-            GeometryReader { geo in
-                let viewportScale = screenManager.previewScale
-
-                // 投影仪实际分辨率（渲染基准）
-                let projW: CGFloat = screenManager.targetScreen?.frame.width ?? 1280
-                let projH: CGFloat = screenManager.targetScreen?.frame.height ?? 720
-
-                // 微调后的渲染尺寸
-                let renderW = max(200, projW + screenManager.previewWidthAdjust)
-                let renderH = max(120, projH + screenManager.previewHeightAdjust)
-
-                // 可用的预览视口 = 区域 × 缩放
-                let viewportW = geo.size.width * viewportScale
-                let viewportH = geo.size.height * viewportScale
-
-                // 把渲染内容等比缩到视口内
-                let downScale = min(viewportW / renderW, viewportH / renderH)
-
-                LyricsProjectionView()
-                    .environmentObject(appState)
-                    .frame(width: renderW, height: renderH)
-                    .scaleEffect(downScale, anchor: .center)
-                    .frame(width: renderW * downScale, height: renderH * downScale)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
-                    )
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            .clipped()
-
-            Divider()
-                .padding(.top, 2)
-
-            // 渲染尺寸微调（基于投影仪分辨率微调）
-            VStack(spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("宽")
+                if profile.isMappingEnabled {
+                    Text("\(enabledSliceCount) 个输出区域")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .frame(width: 16, alignment: .trailing)
-                    Slider(value: $screenManager.previewWidthAdjust, in: -400...400, step: 5)
-                    Text("\(Int(screenManager.targetScreen?.frame.width ?? 1280) + Int(screenManager.previewWidthAdjust))")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .frame(width: 40, alignment: .trailing)
+                        .foregroundColor(.blue)
                 }
 
-                HStack(spacing: 6) {
-                    Text("高")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .frame(width: 16, alignment: .trailing)
-                    Slider(value: $screenManager.previewHeightAdjust, in: -400...400, step: 5)
-                    Text("\(Int(screenManager.targetScreen?.frame.height ?? 720) + Int(screenManager.previewHeightAdjust))")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .frame(width: 40, alignment: .trailing)
-                }
-
-                HStack(spacing: 12) {
-                    Spacer()
-                    Button("重置") {
-                        screenManager.previewWidthAdjust = 0
-                        screenManager.previewHeightAdjust = 0
-                    }
+                Text(profile.name)
                     .font(.caption2)
-                    .buttonStyle(.borderless)
                     .foregroundColor(.secondary)
-                }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .frame(height: 48)
+            .background(Color(NSColor.controlBackgroundColor))
+
+            MappedProjectionOutputView(
+                screenID: identifier,
+                showsMappingGuides: profile.isMappingEnabled,
+                honorsCalibrationMode: false,
+                compactBackgroundEffects: true
+            )
+            .environmentObject(appState)
+            .environmentObject(screenManager)
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .background(Color.black)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(Color.secondary.opacity(0.28), lineWidth: 1)
+        )
     }
 
     // MARK: - 歌词列表

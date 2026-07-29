@@ -1,49 +1,73 @@
 // ScreenManager.swift
-// Mac端 - 外接屏幕（投影仪）管理
-// 检测副屏，在副屏上全屏显示歌词窗口
+// Mac端 - 多外接屏幕、投影窗口与 LED 映射管理
 
-import SwiftUI
 import AppKit
+import CoreGraphics
+import SwiftUI
 
-class ScreenManager: ObservableObject {
-    @Published var externalScreens: [NSScreen] = []
-    @Published var isProjecting = false
+final class ScreenManager: ObservableObject {
+    typealias ScreenID = UInt32
+
+    @Published private(set) var externalScreens: [NSScreen] = []
+    @Published private(set) var isProjecting = false
+    @Published private(set) var activeProjectionScreenIDs: Set<ScreenID> = []
+    @Published private(set) var mappingProfiles: [String: ProjectionMappingProfile]
+    @Published private(set) var calibrationScreenIDs: Set<ScreenID> = []
+
+    // 保留旧接口，供现有代码和偏好设置兼容；多屏投影不再只使用该索引。
     @Published var selectedScreenIndex: Int = 0
-
-    /// 投影内容模式：false = 歌词投影（默认/原有），true = 开放麦排麦看板
     @Published var boardMode: Bool = false
 
-    // 自动投影：检测到外接屏幕时自动开始投影
     @Published var autoProjection: Bool {
-        didSet { UserDefaults.standard.set(autoProjection, forKey: "autoProjection") }
+        didSet {
+            UserDefaults.standard.set(autoProjection, forKey: Self.autoProjectionKey)
+        }
     }
 
-    // 预览缩放比例
-    @Published var previewScale: CGFloat = 1.0  // 1.0 = 100%, 0.7 = 70%, 0.5 = 50%
-
-    // 在缩放基础上微调宽高（像素）
+    // 旧版预览偏好继续保留，避免用户升级后设置丢失。
+    @Published var previewScale: CGFloat = 1.0
     @Published var previewWidthAdjust: CGFloat = 0
     @Published var previewHeightAdjust: CGFloat = 0
 
-    private var projectionWindow: NSWindow?
-    private var projectionHostingView: NSHostingView<AnyView>?
+    weak var appState: AppState? {
+        didSet {
+            activateAutoProjectionAfterLaunchIfNeeded()
+        }
+    }
+
+    private final class ProjectionWindowSession {
+        let window: NSWindow
+        let hostingView: NSHostingView<AnyView>
+        var lastUsedSequence: UInt64
+
+        init(
+            window: NSWindow,
+            hostingView: NSHostingView<AnyView>,
+            lastUsedSequence: UInt64
+        ) {
+            self.window = window
+            self.hostingView = hostingView
+            self.lastUsedSequence = lastUsedSequence
+        }
+    }
+
+    private static let autoProjectionKey = "autoProjection"
+    private static let mappingProfilesKey = "projectionMappingProfiles.v1"
+    private static let maxRetainedProjectionSessions = 8
+
+    private var projectionSessions: [ScreenID: ProjectionWindowSession] = [:]
     private var screenObserver: Any?
-
-    /// 弱引用 AppState，用于自动投影时调用 startProjection
-    weak var appState: AppState?
-
-    /// 标记：投影是否因屏幕断开而被动关闭（区别于用户主动停止）
-    /// true = HDMI意外断开导致投影关闭，重新接入时应自动恢复
-    /// false = 用户主动点击停止投影，重新接入时不自动恢复（除非 autoProjection 开启）
+    private var profilesSaveWorkItem: DispatchWorkItem?
+    private var sessionSequence: UInt64 = 0
     private var wasProjectingBeforeDisconnect = false
 
     init() {
-        // 从 UserDefaults 读取自动投影设置（默认开启）
-        self.autoProjection = UserDefaults.standard.object(forKey: "autoProjection") != nil
-            ? UserDefaults.standard.bool(forKey: "autoProjection")
+        self.autoProjection = UserDefaults.standard.object(forKey: Self.autoProjectionKey) != nil
+            ? UserDefaults.standard.bool(forKey: Self.autoProjectionKey)
             : true
+        self.mappingProfiles = Self.loadMappingProfiles()
+
         updateScreens()
-        // 监听屏幕连接/断开
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -54,181 +78,251 @@ class ScreenManager: ObservableObject {
     }
 
     deinit {
+        profilesSaveWorkItem?.cancel()
+        persistMappingProfiles()
+
         if let observer = screenObserver {
             NotificationCenter.default.removeObserver(observer)
         }
-        projectionWindow?.orderOut(nil)
-    }
-
-    /// 处理屏幕变化事件（连接/断开）
-    private func handleScreenChange() {
-        let hadExternalScreen = !externalScreens.isEmpty
-        let wasProjecting = isProjecting
-        updateScreens()
-        let hasNow = !externalScreens.isEmpty
-
-        // 屏幕断开时：如果正在投影，标记为"意外断开"
-        if hadExternalScreen && !hasNow && wasProjecting {
-            wasProjectingBeforeDisconnect = true
-            appState?.addLog("投影仪已断开，等待重新接入后自动恢复投影...")
-        }
-
-        // 屏幕重新接入时：判断是否需要自动开始投影
-        if !hadExternalScreen && hasNow && !isProjecting {
-            // 情况1：之前正在投影时意外断开 → 无条件自动恢复
-            // 情况2：首次接入 → 根据 autoProjection 设置决定
-            let shouldAutoStart = wasProjectingBeforeDisconnect || autoProjection
-
-            if shouldAutoStart, let appState = appState {
-                let isReconnect = wasProjectingBeforeDisconnect
-                wasProjectingBeforeDisconnect = false
-
-                // 延迟 0.5 秒，等屏幕参数稳定后再开始投影
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    guard let self = self, self.hasExternalScreen, !self.isProjecting else { return }
-                    self.startProjection(appState: appState)
-                    appState.addLog(isReconnect
-                        ? "投影仪重新接入，已自动恢复投影"
-                        : "检测到投影仪接入，已自动开始投影")
-                }
-            }
+        for session in projectionSessions.values {
+            session.hostingView.rootView = AnyView(Color.black)
+            session.window.orderOut(nil)
         }
     }
 
-    /// 刷新可用屏幕列表
+    // MARK: - 屏幕发现
+
     func updateScreens() {
-        let allScreens = NSScreen.screens
-        // 排除主屏幕，只保留外接屏幕
-        if allScreens.count > 1 {
-            externalScreens = Array(allScreens.dropFirst())
-        } else {
-            externalScreens = []
-        }
+        let screens = NSScreen.screens
+        externalScreens = screens.count > 1 ? Array(screens.dropFirst()) : []
 
-        // 如果正在投影但屏幕断开了，关闭投影
-        if isProjecting && externalScreens.isEmpty {
-            closeProjection()
-        }
-
-        // 校正选中索引
         if selectedScreenIndex >= externalScreens.count {
             selectedScreenIndex = max(0, externalScreens.count - 1)
         }
+
+        ensureProfilesExist(for: externalScreens)
+        positionControlWindowOnPrimaryScreenIfNeeded()
     }
 
-    /// 有外接屏幕可用
+    func positionControlWindowOnPrimaryScreenIfNeeded() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            guard
+                let primaryScreen = NSScreen.screens.first,
+                let controlWindow = NSApp.windows.first(where: {
+                    $0.level == .normal
+                        && $0.styleMask.contains(.titled)
+                        && $0.title == "民谣棠投屏助手"
+                })
+            else {
+                return
+            }
+
+            if let currentScreen = controlWindow.screen,
+               self.screenID(for: currentScreen) == self.screenID(for: primaryScreen) {
+                return
+            }
+
+            let visibleFrame = primaryScreen.visibleFrame
+            var frame = controlWindow.frame
+            frame.size.width = min(frame.width, visibleFrame.width)
+            frame.size.height = min(frame.height, visibleFrame.height)
+            frame.origin.x = visibleFrame.midX - frame.width / 2
+            frame.origin.y = visibleFrame.midY - frame.height / 2
+            controlWindow.setFrame(frame, display: true)
+        }
+    }
+
     var hasExternalScreen: Bool {
         !externalScreens.isEmpty
     }
 
-    /// 当前选中的外接屏幕
     var targetScreen: NSScreen? {
-        guard selectedScreenIndex < externalScreens.count else { return nil }
+        guard selectedScreenIndex >= 0, selectedScreenIndex < externalScreens.count else {
+            return externalScreens.first
+        }
         return externalScreens[selectedScreenIndex]
     }
 
-    /// 在外接屏幕上全屏显示歌词（原有入口，语义不变：始终切到歌词模式）
+    func screenID(for screen: NSScreen) -> ScreenID {
+        if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            return number.uint32Value
+        }
+
+        let fallback = "\(screen.localizedName)|\(screen.frame.origin.x)|\(screen.frame.origin.y)"
+        return ScreenID(truncatingIfNeeded: fallback.hashValue)
+    }
+
+    func screen(for identifier: ScreenID) -> NSScreen? {
+        externalScreens.first { screenID(for: $0) == identifier }
+    }
+
+    func screenDescription(_ screen: NSScreen) -> String {
+        let size = pixelSize(for: screen)
+        return "\(screen.localizedName) (\(Int(size.width))×\(Int(size.height)))"
+    }
+
+    func pixelSize(for screen: NSScreen) -> CGSize {
+        let identifier = screenID(for: screen)
+        let width = CGDisplayPixelsWide(identifier)
+        let height = CGDisplayPixelsHigh(identifier)
+        if width > 0, height > 0 {
+            return CGSize(width: width, height: height)
+        }
+        return CGSize(
+            width: screen.frame.width * screen.backingScaleFactor,
+            height: screen.frame.height * screen.backingScaleFactor
+        )
+    }
+
+    // MARK: - 映射配置
+
+    func profile(for screenID: ScreenID) -> ProjectionMappingProfile {
+        guard let screen = screen(for: screenID) else {
+            return .fullScreen()
+        }
+        return mappingProfiles[profileKey(for: screen)] ?? defaultProfile(for: screen)
+    }
+
+    func setProfile(_ profile: ProjectionMappingProfile, for screenID: ScreenID) {
+        guard let screen = screen(for: screenID) else { return }
+        var normalized = profile
+        normalized.normalize()
+
+        var profiles = mappingProfiles
+        profiles[profileKey(for: screen)] = normalized
+        mappingProfiles = profiles
+        scheduleProfilesSave()
+    }
+
+    func applyFullScreenPreset(to screenID: ScreenID) {
+        setProfile(.fullScreen(), for: screenID)
+    }
+
+    func applySevenPanelPreset(to screenID: ScreenID) {
+        setProfile(.sevenPanelThreeGroups(), for: screenID)
+    }
+
+    func isCalibrationEnabled(for screenID: ScreenID) -> Bool {
+        calibrationScreenIDs.contains(screenID)
+    }
+
+    func setCalibrationEnabled(_ enabled: Bool, for screenID: ScreenID) {
+        var identifiers = calibrationScreenIDs
+        if enabled {
+            identifiers.insert(screenID)
+        } else {
+            identifiers.remove(screenID)
+        }
+        calibrationScreenIDs = identifiers
+    }
+
+    func disableAllCalibration() {
+        calibrationScreenIDs = []
+    }
+
+    private func ensureProfilesExist(for screens: [NSScreen]) {
+        var profiles = mappingProfiles
+        var changed = false
+
+        for screen in screens {
+            let key = profileKey(for: screen)
+            if profiles[key] == nil {
+                profiles[key] = defaultProfile(for: screen)
+                changed = true
+            }
+        }
+
+        if changed {
+            mappingProfiles = profiles
+            scheduleProfilesSave()
+        }
+    }
+
+    private func defaultProfile(for screen: NSScreen) -> ProjectionMappingProfile {
+        let name = screen.localizedName.lowercased()
+        let size = pixelSize(for: screen)
+        let looksLikeCurrentLED = name.contains("a60")
+            && Int(size.width) == 1920
+            && Int(size.height) == 1080
+        return looksLikeCurrentLED ? .sevenPanelThreeGroups() : .fullScreen()
+    }
+
+    private func profileKey(for screen: NSScreen) -> String {
+        let identifier = screenID(for: screen)
+        let size = pixelSize(for: screen)
+        let vendor = CGDisplayVendorNumber(identifier)
+        let model = CGDisplayModelNumber(identifier)
+        let serial = CGDisplaySerialNumber(identifier)
+        return "\(vendor)-\(model)-\(serial)|\(screen.localizedName)|\(Int(size.width))x\(Int(size.height))"
+    }
+
+    private static func loadMappingProfiles() -> [String: ProjectionMappingProfile] {
+        guard
+            let data = UserDefaults.standard.data(forKey: mappingProfilesKey),
+            let profiles = try? JSONDecoder().decode(
+                [String: ProjectionMappingProfile].self,
+                from: data
+            )
+        else {
+            return [:]
+        }
+        return profiles
+    }
+
+    private func scheduleProfilesSave() {
+        profilesSaveWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.persistMappingProfiles()
+        }
+        profilesSaveWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: workItem)
+    }
+
+    private func persistMappingProfiles() {
+        guard let data = try? JSONEncoder().encode(mappingProfiles) else { return }
+        UserDefaults.standard.set(data, forKey: Self.mappingProfilesKey)
+    }
+
+    // MARK: - 多屏投影
+
     func startProjection(appState: AppState) {
         boardMode = false
-        presentProjection(appState: appState)
+        wasProjectingBeforeDisconnect = false
+        presentProjectionOnAllScreens(appState: appState)
     }
 
-    /// 显示开放麦排麦看板（投影内容切换为看板）
     func showOpenMicBoard(appState: AppState) {
         boardMode = true
-        presentProjection(appState: appState)
+        if isProjecting {
+            objectWillChange.send()
+        } else {
+            presentProjectionOnAllScreens(appState: appState)
+        }
     }
 
-    /// 退出看板模式 → 若仍在投影则切回歌词内容；不在投影则忽略
     func exitBoardMode(appState: AppState) {
         guard boardMode else { return }
         boardMode = false
         if isProjecting {
-            presentProjection(appState: appState)
+            objectWillChange.send()
         }
     }
 
-    /// 在外接屏幕上全屏呈现投影内容（按 boardMode 选择歌词视图或看板视图）
-    private func presentProjection(appState: AppState) {
-        guard let screen = targetScreen else { return }
-
-        let frame = screen.frame
-
-        // 复用或创建窗口
-        let window: NSWindow
-        if let existing = projectionWindow {
-            window = existing
-        } else {
-            window = NSWindow(
-                contentRect: frame,
-                styleMask: [.borderless],
-                backing: .buffered,
-                defer: false,
-                screen: screen
-            )
-            window.level = .screenSaver          // 最高层级，覆盖菜单栏和Dock
-            window.isOpaque = true
-            window.backgroundColor = .black
-            window.hasShadow = false
-            window.isMovableByWindowBackground = false
-            window.collectionBehavior = [.fullScreenNone, .canJoinAllSpaces, .stationary]
-            window.acceptsMouseMovedEvents = true
-            window.hidesOnDeactivate = false        // 切到其他app时不隐藏
-            window.canHide = false
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.toolbar = nil
-            // 防止窗口关闭时释放（由我们手动管理生命周期）
-            window.isReleasedWhenClosed = false
-            projectionWindow = window
-        }
-
-        // 设置 SwiftUI 内容（按模式选择：歌词投影 / 开放麦看板）
-        let rootView: AnyView = boardMode
-            ? AnyView(OpenMicBoardView().environmentObject(appState).ignoresSafeArea())
-            : AnyView(LyricsProjectionView().environmentObject(appState).ignoresSafeArea())
-        let hostingView = NSHostingView(rootView: rootView)
-        hostingView.layer?.backgroundColor = NSColor.black.cgColor
-        window.contentView = hostingView
-        projectionHostingView = hostingView
-
-        // 全屏覆盖整个外接屏幕（包括菜单栏区域）
-        window.setFrame(frame, display: true)
-        window.makeKeyAndOrderFront(nil)
-
-        // 在投影屏幕隐藏菜单栏
-        NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock]
-
-        isProjecting = true
-    }
-
-    /// 关闭投影
     func closeProjection() {
+        for screenID in activeProjectionScreenIDs {
+            hideProjectionWindow(for: screenID)
+        }
+        activeProjectionScreenIDs = []
         isProjecting = false
-
-        // 恢复菜单栏和Dock
         NSApp.presentationOptions = []
-
-        guard let window = projectionWindow else { return }
-
-        // 1. 先隐藏窗口
-        window.orderOut(nil)
-
-        // 2. 替换 rootView 为空视图（安全解除 EnvironmentObject 绑定，不释放 NSHostingView）
-        projectionHostingView?.rootView = AnyView(Color.black)
-        projectionHostingView = nil
-
-        // 窗口保留不 close，下次 startProjection 复用
-        // 这样彻底避免 NSHostingView 释放链导致 EXC_BAD_ACCESS
     }
 
-    /// 用户主动停止投影（重置意外断开标记，不会触发自动重连）
     func stopProjectionManually() {
         wasProjectingBeforeDisconnect = false
         closeProjection()
     }
 
-    /// 切换投影
     func toggleProjection(appState: AppState) {
         if isProjecting {
             stopProjectionManually()
@@ -237,9 +331,187 @@ class ScreenManager: ObservableObject {
         }
     }
 
-    /// 屏幕描述（用于UI展示）
-    func screenDescription(_ screen: NSScreen) -> String {
-        let size = screen.frame.size
-        return "\(screen.localizedName) (\(Int(size.width))x\(Int(size.height)))"
+    func isProjecting(on screenID: ScreenID) -> Bool {
+        activeProjectionScreenIDs.contains(screenID)
+    }
+
+    private func presentProjectionOnAllScreens(appState: AppState) {
+        guard !externalScreens.isEmpty else { return }
+        synchronizeProjectionWindows(appState: appState)
+        NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock]
+    }
+
+    private func synchronizeProjectionWindows(appState: AppState) {
+        let currentIDs = Set(externalScreens.map { screenID(for: $0) })
+        let removedIDs = activeProjectionScreenIDs.subtracting(currentIDs)
+
+        for identifier in removedIDs {
+            hideProjectionWindow(for: identifier)
+        }
+
+        for screen in externalScreens {
+            presentProjectionWindow(on: screen, appState: appState)
+        }
+
+        activeProjectionScreenIDs = currentIDs
+        isProjecting = !currentIDs.isEmpty
+    }
+
+    private func presentProjectionWindow(on screen: NSScreen, appState: AppState) {
+        let identifier = screenID(for: screen)
+        let session = projectionSession(for: screen)
+        session.lastUsedSequence = nextSessionSequence()
+
+        if !activeProjectionScreenIDs.contains(identifier) {
+            session.hostingView.rootView = AnyView(
+                MappedProjectionOutputView(screenID: identifier)
+                    .environmentObject(appState)
+                    .environmentObject(self)
+                    .ignoresSafeArea()
+            )
+        }
+
+        session.window.setFrame(screen.frame, display: true)
+        session.window.orderFrontRegardless()
+    }
+
+    private func projectionSession(for screen: NSScreen) -> ProjectionWindowSession {
+        let identifier = screenID(for: screen)
+        if let existing = projectionSessions[identifier] {
+            return existing
+        }
+
+        let window = NSWindow(
+            contentRect: screen.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false,
+            screen: screen
+        )
+        window.level = .screenSaver
+        window.isOpaque = true
+        window.backgroundColor = .black
+        window.hasShadow = false
+        window.isMovableByWindowBackground = false
+        window.collectionBehavior = [.fullScreenNone, .canJoinAllSpaces, .stationary]
+        window.hidesOnDeactivate = false
+        window.canHide = false
+        window.ignoresMouseEvents = true
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.toolbar = nil
+        window.isReleasedWhenClosed = false
+
+        let hostingView = NSHostingView(rootView: AnyView(Color.black))
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.black.cgColor
+        window.contentView = hostingView
+
+        let session = ProjectionWindowSession(
+            window: window,
+            hostingView: hostingView,
+            lastUsedSequence: nextSessionSequence()
+        )
+        projectionSessions[identifier] = session
+        trimRetainedSessionsIfNeeded()
+        return session
+    }
+
+    private func hideProjectionWindow(for screenID: ScreenID) {
+        guard let session = projectionSessions[screenID] else { return }
+        session.window.orderOut(nil)
+        session.hostingView.rootView = AnyView(Color.black)
+    }
+
+    private func trimRetainedSessionsIfNeeded() {
+        guard projectionSessions.count > Self.maxRetainedProjectionSessions else { return }
+
+        let removable = projectionSessions
+            .filter { !activeProjectionScreenIDs.contains($0.key) }
+            .min { $0.value.lastUsedSequence < $1.value.lastUsedSequence }
+
+        guard let (identifier, session) = removable else { return }
+        session.hostingView.rootView = AnyView(Color.black)
+        session.window.orderOut(nil)
+        session.window.contentView = nil
+        session.window.close()
+        projectionSessions.removeValue(forKey: identifier)
+    }
+
+    private func nextSessionSequence() -> UInt64 {
+        sessionSequence &+= 1
+        return sessionSequence
+    }
+
+    // MARK: - 热插拔
+
+    private func handleScreenChange() {
+        let previousIDs = Set(externalScreens.map { screenID(for: $0) })
+        let wasProjecting = isProjecting
+
+        updateScreens()
+
+        let currentIDs = Set(externalScreens.map { screenID(for: $0) })
+        let addedCount = currentIDs.subtracting(previousIDs).count
+        let removedCount = previousIDs.subtracting(currentIDs).count
+
+        if wasProjecting {
+            if currentIDs.isEmpty {
+                wasProjectingBeforeDisconnect = true
+                closeProjection()
+                appState?.addLog("所有投影屏已断开，重新接入后将自动恢复")
+            } else if let appState = appState {
+                synchronizeProjectionWindows(appState: appState)
+                if addedCount > 0 {
+                    appState.addLog("新增 \(addedCount) 块投影屏，已自动同步歌词画面")
+                }
+                if removedCount > 0 {
+                    appState.addLog("移除 \(removedCount) 块投影屏，其余投影继续运行")
+                }
+            }
+            return
+        }
+
+        let firstExternalScreenConnected = previousIDs.isEmpty && !currentIDs.isEmpty
+        guard firstExternalScreenConnected else { return }
+
+        let shouldAutoStart = wasProjectingBeforeDisconnect || autoProjection
+        guard shouldAutoStart, let appState = appState else { return }
+
+        let isReconnect = wasProjectingBeforeDisconnect
+        wasProjectingBeforeDisconnect = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak appState] in
+            guard
+                let self = self,
+                let appState = appState,
+                self.hasExternalScreen,
+                !self.isProjecting
+            else {
+                return
+            }
+            self.startProjection(appState: appState)
+            appState.addLog(
+                isReconnect
+                    ? "投影屏重新接入，已自动恢复全部投影"
+                    : "检测到 \(self.externalScreens.count) 块外接屏，已自动开始投影"
+            )
+        }
+    }
+
+    private func activateAutoProjectionAfterLaunchIfNeeded() {
+        guard autoProjection, hasExternalScreen, !isProjecting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard
+                let self = self,
+                let appState = self.appState,
+                self.autoProjection,
+                self.hasExternalScreen,
+                !self.isProjecting
+            else {
+                return
+            }
+            self.startProjection(appState: appState)
+            appState.addLog("启动时检测到 \(self.externalScreens.count) 块外接屏，已自动投影")
+        }
     }
 }
