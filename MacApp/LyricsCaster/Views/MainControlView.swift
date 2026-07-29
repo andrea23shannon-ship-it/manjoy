@@ -45,11 +45,18 @@ extension View {
 }
 
 struct MainControlView: View {
+    private enum PanelSelection: Hashable {
+        case projection(ScreenManager.ScreenID)
+        case lyrics
+        case aiDebug
+        case logs
+    }
+
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var server: MultipeerServer
     @EnvironmentObject var screenManager: ScreenManager
     @EnvironmentObject var apiConfigManager: APIConfigManager
-    @State private var selectedTab = 0
+    @State private var selectedPanel: PanelSelection = .projection(0)
     @State private var showStyleEditor = false
     @State private var showStandbyManager = false
     @State private var showSettings = false
@@ -111,6 +118,12 @@ struct MainControlView: View {
                 ScreenMappingEditorSheet()
                     .environmentObject(appState)
                     .environmentObject(screenManager)
+            }
+            .onAppear {
+                synchronizePreviewSelection(with: screenManager.externalScreens)
+            }
+            .onReceive(screenManager.$externalScreens) { screens in
+                synchronizePreviewSelection(with: screens)
             }
     }
 
@@ -220,24 +233,34 @@ struct MainControlView: View {
             Divider()
 
             // Tab切换
-            Picker("", selection: $selectedTab) {
-                Text("投影预览").tag(0)
-                Text("歌词列表").tag(1)
-                Text("AI调试").tag(3)
-                Text("日志").tag(2)
+            Picker("", selection: $selectedPanel) {
+                if screenManager.externalScreens.isEmpty {
+                    Text("投影预览")
+                        .tag(PanelSelection.projection(0))
+                } else {
+                    ForEach(screenManager.externalScreens, id: \.self) { screen in
+                        let identifier = screenManager.screenID(for: screen)
+                        Text("\(screen.localizedName)预览")
+                            .tag(PanelSelection.projection(identifier))
+                    }
+                }
+                Text("歌词列表").tag(PanelSelection.lyrics)
+                Text("AI调试").tag(PanelSelection.aiDebug)
+                Text("日志").tag(PanelSelection.logs)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.top, 8)
 
             // 内容
-            if selectedTab == 0 {
-                projectionPreviewPanel
-            } else if selectedTab == 1 {
+            switch selectedPanel {
+            case .projection(let screenID):
+                projectionPreviewPanel(for: screenID)
+            case .lyrics:
                 lyricsListPanel
-            } else if selectedTab == 3 {
+            case .aiDebug:
                 aiDebugPanel
-            } else {
+            case .logs:
                 logPanel
             }
         }
@@ -398,9 +421,38 @@ struct MainControlView: View {
     }
 
     // MARK: - 多屏实时预览
-    private var projectionPreviewPanel: some View {
-        Group {
-            if screenManager.externalScreens.isEmpty {
+    private func projectionPreviewPanel(
+        for screenID: ScreenManager.ScreenID
+    ) -> some View {
+        GeometryReader { geometry in
+            if let screen = screenManager.screen(for: screenID) {
+                let profile = screenManager.profile(for: screenID)
+                let aspectRatio = max(0.1, screen.frame.width / max(1, screen.frame.height))
+                let fittedWidth = min(
+                    geometry.size.width,
+                    geometry.size.height * aspectRatio
+                )
+                let fittedHeight = fittedWidth / aspectRatio
+
+                ZStack {
+                    Color.black
+
+                    MappedProjectionOutputView(
+                        screenID: screenID,
+                        showsMappingGuides: profile.isMappingEnabled,
+                        honorsCalibrationMode: false,
+                        compactBackgroundEffects: true
+                    )
+                    .environmentObject(appState)
+                    .environmentObject(screenManager)
+                    .frame(width: fittedWidth, height: fittedHeight)
+                }
+                .frame(
+                    width: geometry.size.width,
+                    height: geometry.size.height
+                )
+                .clipped()
+            } else {
                 VStack(spacing: 12) {
                     Image(systemName: "display.trianglebadge.exclamationmark")
                         .font(.system(size: 38))
@@ -412,88 +464,19 @@ struct MainControlView: View {
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(
-                        columns: [
-                            GridItem(
-                                .adaptive(minimum: 300, maximum: 620),
-                                spacing: 12,
-                                alignment: .top
-                            )
-                        ],
-                        alignment: .leading,
-                        spacing: 12
-                    ) {
-                        ForEach(screenManager.externalScreens, id: \.self) { screen in
-                            projectionPreviewCard(for: screen)
-                        }
-                    }
-                    .padding(12)
-                }
             }
         }
+        .background(Color.black)
     }
 
-    private func projectionPreviewCard(for screen: NSScreen) -> some View {
-        let identifier = screenManager.screenID(for: screen)
-        let profile = screenManager.profile(for: identifier)
-        let pixelSize = screenManager.pixelSize(for: screen)
-        let aspectRatio = max(0.1, screen.frame.width / max(1, screen.frame.height))
-        let enabledSliceCount = profile.slices.filter(\.isEnabled).count
-
-        return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(
-                        screenManager.isProjecting(on: identifier)
-                            ? Color.green
-                            : Color.orange
-                    )
-                    .frame(width: 7, height: 7)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(screen.localizedName)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                    Text("\(Int(pixelSize.width))×\(Int(pixelSize.height))")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                if profile.isMappingEnabled {
-                    Text("\(enabledSliceCount) 个输出区域")
-                        .font(.caption2)
-                        .foregroundColor(.blue)
-                }
-
-                Text(profile.name)
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 48)
-            .background(Color(NSColor.controlBackgroundColor))
-
-            MappedProjectionOutputView(
-                screenID: identifier,
-                showsMappingGuides: profile.isMappingEnabled,
-                honorsCalibrationMode: false,
-                compactBackgroundEffects: true
-            )
-            .environmentObject(appState)
-            .environmentObject(screenManager)
-            .aspectRatio(aspectRatio, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .background(Color.black)
+    private func synchronizePreviewSelection(with screens: [NSScreen]) {
+        guard case .projection(let selectedScreenID) = selectedPanel else {
+            return
         }
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(Color.secondary.opacity(0.28), lineWidth: 1)
-        )
+
+        let availableScreenIDs = screens.map(screenManager.screenID(for:))
+        guard !availableScreenIDs.contains(selectedScreenID) else { return }
+        selectedPanel = .projection(availableScreenIDs.first ?? 0)
     }
 
     // MARK: - 歌词列表
