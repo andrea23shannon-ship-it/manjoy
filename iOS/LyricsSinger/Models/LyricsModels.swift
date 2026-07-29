@@ -9,12 +9,14 @@ struct LyricLine: Codable, Identifiable, Equatable {
     let time: Double
     let text: String
     var translation: String?
+    var roma: String?  // 罗马音/粤语拼音/音标
 
-    init(id: UUID = UUID(), time: Double, text: String, translation: String? = nil) {
+    init(id: UUID = UUID(), time: Double, text: String, translation: String? = nil, roma: String? = nil) {
         self.id = id
         self.time = time
         self.text = text
         self.translation = translation
+        self.roma = roma
     }
 }
 
@@ -24,6 +26,7 @@ struct SongInfo: Codable {
     let artist: String
     let album: String?
     let duration: Double?
+    var language: Int?  // QQ音乐语言: 0=国语, 1=粤语, 2=英语, 3=日语, ...
 }
 
 // MARK: - 搜索结果
@@ -34,12 +37,13 @@ struct SearchResult: Identifiable {
     let album: String?
     let source: LyricsSource
     let sourceId: String   // 用于获取歌词的ID
+    var language: Int?      // QQ音乐语言: 0=国语, 1=粤语, 2=英语, 3=日语, ...
 }
 
 enum LyricsSource: String, Codable {
     case netease = "网易云"
     case qqMusic = "QQ音乐"
-    case kugou = "酷狗"
+    case library = "民谣棠歌词"
 }
 
 // MARK: - 消息协议（与Mac端完全一致）
@@ -49,6 +53,9 @@ enum PeerMessageType: String, Codable {
     case lineChanged
     case playbackControl
     case apiConfigUpdate  // Mac→iOS: 推送API配置更新
+    case aiCalibration    // Mac→iOS: AI语音校准（跳转到指定行）
+    case aiModeSync       // 双向: AI模式开关同步
+    case ping             // iOS→Mac: 心跳保活（无内容）
 }
 
 struct PeerMessage: Codable {
@@ -118,6 +125,26 @@ extension PeerMessage {
     }
 }
 
+// MARK: - AI语音校准载荷
+struct AICalibrationPayload: Codable {
+    let targetLineIndex: Int
+    let confidence: Double
+    let recognizedText: String
+    let currentTime: Double
+}
+
+struct AIModePayload: Codable {
+    let enabled: Bool
+}
+
+extension PeerMessage {
+    static func aiModeSync(enabled: Bool) -> PeerMessage {
+        let data = AIModePayload(enabled: enabled)
+        let payload = (try? JSONEncoder().encode(data)) ?? Data()
+        return PeerMessage(type: .aiModeSync, payload: payload)
+    }
+}
+
 // MARK: - LRC解析器
 struct LRCParser {
     /// 解析LRC格式歌词文本
@@ -158,7 +185,7 @@ struct LRCParser {
                    let msRange = Range(match.range(at: 3), in: trimmed) {
                     let msStr = String(trimmed[msRange])
                     let msVal = Double(msStr) ?? 0
-                    let msDivisor: Double = msStr.count <= 2 ? 100 : 1000
+                    let msDivisor = pow(10.0, Double(msStr.count))
                     ms = msVal / msDivisor
                 }
 

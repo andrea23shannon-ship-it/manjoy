@@ -26,6 +26,8 @@ class WebSocketClient: NSObject, ObservableObject {
     // 重连
     private var shouldReconnect = true
     private var reconnectTimer: Timer?
+    private var pendingConnectionName = ""
+    private var pendingHost = ""
 
     override init() {
         super.init()
@@ -40,6 +42,7 @@ class WebSocketClient: NSObject, ObservableObject {
 
     func startSearching() {
         guard !isSearching else { return }
+        shouldReconnect = true
 
         let params = NWParameters()
         params.includePeerToPeer = true
@@ -132,6 +135,12 @@ class WebSocketClient: NSObject, ObservableObject {
 
     func connectWebSocket(host: String, port: Int, name: String) {
         guard !isConnected else { return }
+        let pairCode = (UserDefaults.standard.string(forKey: "StorePairCode") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pairCode.isEmpty else {
+            statusMessage = "请先在连接设置输入 Windows 配对码"
+            return
+        }
 
         let urlString = "ws://\(host):\(port)"
         guard let url = URL(string: urlString) else {
@@ -140,6 +149,8 @@ class WebSocketClient: NSObject, ObservableObject {
         }
 
         statusMessage = "正在连接 \(name)..."
+        pendingConnectionName = name
+        pendingHost = host
 
         let session = URLSession(configuration: .default)
         urlSession = session
@@ -152,7 +163,8 @@ class WebSocketClient: NSObject, ObservableObject {
         // 发送设备标识
         let deviceInfo: [String: String] = [
             "type": "identify",
-            "name": UIDevice.current.name
+            "name": UIDevice.current.name,
+            "pairCode": pairCode
         ]
         if let data = try? JSONEncoder().encode(deviceInfo),
            let str = String(data: data, encoding: .utf8) {
@@ -160,13 +172,7 @@ class WebSocketClient: NSObject, ObservableObject {
                 if let error = error {
                     print("[WebSocketClient] 发送标识失败: \(error)")
                 } else {
-                    DispatchQueue.main.async {
-                        self?.isConnected = true
-                        self?.connectedName = name
-                        self?.statusMessage = "已连接: Windows (\(host))"
-                        self?.stopSearching()
-                        print("[WebSocketClient] 已连接到 \(host):\(port)")
-                    }
+                    print("[WebSocketClient] 已发送配对请求 \(host):\(port)")
                 }
             }
         }
@@ -181,7 +187,7 @@ class WebSocketClient: NSObject, ObservableObject {
             case .success(let message):
                 switch message {
                 case .string(let text):
-                    print("[WebSocketClient] 收到Windows消息: \(text.prefix(100))")
+                    self?.handleServerMessage(text)
                 case .data(let data):
                     print("[WebSocketClient] 收到Windows数据: \(data.count) bytes")
                 @unknown default:
@@ -194,6 +200,32 @@ class WebSocketClient: NSObject, ObservableObject {
                 DispatchQueue.main.async {
                     self?.handleDisconnect()
                 }
+            }
+        }
+    }
+
+    private func handleServerMessage(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["type"] as? String == "identified" else {
+            print("[WebSocketClient] 收到Windows消息: \(text.prefix(100))")
+            return
+        }
+
+        if json["ok"] as? Bool == true {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isConnected = true
+                self.connectedName = self.pendingConnectionName
+                self.statusMessage = "已连接: Windows (\(self.pendingHost))"
+                self.stopSearching()
+            }
+        } else {
+            shouldReconnect = false
+            webSocketTask?.cancel(with: .policyViolation, reason: nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.isConnected = false
+                self?.statusMessage = (json["error"] as? String) ?? "Windows 配对失败"
             }
         }
     }
@@ -278,4 +310,3 @@ class WebSocketClient: NSObject, ObservableObject {
         sendToWindows(.playbackControl(action: action))
     }
 }
-

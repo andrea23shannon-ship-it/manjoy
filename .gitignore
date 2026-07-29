@@ -16,3 +16,44 @@ Pods/
 
 # 本脚本自身
 upload_to_github.sh
+
+# QQ 登录 Cookie（敏感，绝不入库）
+qq_cookie.txt
+**/qq_cookie.txt
+
+# 本机/服务器私密配置与运行数据
+AGENTS.md
+CLAUDE.md
+**/config.json
+**/.library_token
+**/.env
+**/.env.*
+!**/.env.example
+**/qq_search_cache.json
+**/qq_lyric_cache.json
+**/qq_confirmed_songs.json
+LyricsMaker/server/uploads/
+LyricsMaker/server/output/
+LyricsMaker/server/library/
+LyricsMaker/server/*.log
+
+# Python / 测试缓存
+**/__pycache__/
+**/.pytest_cache/
+*.py[cod]
+
+# 歌词制作运行数据与大体积音频
+LyricsMaker/uploads/
+LyricsMaker/output/
+LyricsMaker/library/
+LyricsMaker/temp_demucs/
+LyricsMaker/cloud_order.json
+LyricsMaker/server/_build_logs/
+
+# 临时副本与本地构建产物
+LyricsMaker/server/*.new
+*.xcarchive
+*.ipa
+*.dmg
+*.app.zip
+test_*_output.txt

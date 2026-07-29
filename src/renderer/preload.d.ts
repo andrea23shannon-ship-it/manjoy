@@ -22,6 +22,10 @@ export interface ElectronAPI {
    */
   getServerStatus(): Promise<{ isRunning: boolean; connectedCount: number }>;
 
+  getNetworkInfo(): Promise<{ localIPs: string[]; port: number; bonjourActive: boolean; wsRunning: boolean; pairCode: string }>;
+
+  setPairCode(pairCode: string): Promise<{ success: boolean; pairCode?: string; error?: string }>;
+
   /**
    * Start projection on the specified screen
    * @param screenIndex - Index of the screen to project to
@@ -87,17 +91,19 @@ export interface ElectronAPI {
    * Register a listener for peer messages from connected devices
    * @param callback - Called when a peer message is received
    */
-  onPeerMessage(callback: (message: PeerMessage) => void): void;
+  onPeerMessage(callback: (message: PeerMessage) => void): () => void;
 
   /**
    * Register a listener for connection status changes
    * @param callback - Called when connection status changes
    */
-  onConnectionChanged(callback: (connected: boolean, deviceName: string) => void): void;
+  onConnectionChanged(callback: (connected: boolean, deviceName: string) => void): () => void;
 
   /**
    * Register a listener for screen updates
    * @param callback - Called when available screens change
    */
-  onScreensUpdated(callback: (screens: ScreenInfo[]) => void): void;
+  onScreensUpdated(callback: (screens: ScreenInfo[]) => void): () => void;
+
+  onStyleUpdated(callback: (style: LyricsStyle) => void): () => void;
 }

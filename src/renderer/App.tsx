@@ -11,7 +11,7 @@ function AppContent() {
 
   useEffect(() => {
     // Set up IPC listeners on mount
-    setupIPCListeners(dispatch);
+    const cleanupIPC = setupIPCListeners(dispatch);
 
     // Query initial server status (server auto-starts before renderer loads)
     const api = (window as any).electronAPI;
@@ -50,6 +50,8 @@ function AppContent() {
         }
       });
     }
+
+    return cleanupIPC;
   }, [dispatch]);
 
   return <MainControlView />;

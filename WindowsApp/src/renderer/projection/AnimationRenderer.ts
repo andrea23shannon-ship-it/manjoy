@@ -35,6 +35,10 @@ export class AnimationRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private animationFrameId: number | null = null;
+  private viewportWidth = 1;
+  private viewportHeight = 1;
+  private devicePixelRatio = 1;
+  private needsRender = true;
 
   // Current state (set externally)
   private lyrics: LyricLine[] = [];
@@ -88,13 +92,7 @@ export class AnimationRenderer {
     this.ctx = canvas.getContext('2d')!;
     this.style = style;
 
-    // High-DPI support
-    const dpr = window.devicePixelRatio || 1;
-    if (dpr > 1) {
-      this.canvas.width *= dpr;
-      this.canvas.height *= dpr;
-      this.ctx.scale(dpr, dpr);
-    }
+    this.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   }
 
   // Public API
@@ -104,14 +102,26 @@ export class AnimationRenderer {
     lineProgress: number,
     isPlaying: boolean
   ): void {
+    const lyricsChanged = this.lyrics !== lyrics;
+    const stateChanged = lyricsChanged
+      || this.currentLineIndex !== currentLineIndex
+      || this.lineProgress !== lineProgress
+      || this.isPlaying !== isPlaying;
+    if (lyricsChanged) {
+      this.scatterCharPositions.clear();
+      this.randomSizeLineCache.clear();
+    }
     this.lyrics = lyrics;
     this.currentLineIndex = currentLineIndex;
     this.lineProgress = Math.max(0, Math.min(1, lineProgress));
     this.isPlaying = isPlaying;
+    this.needsRender = this.needsRender || stateChanged;
   }
 
   public setStyle(style: LyricsStyle): void {
     this.style = style;
+    this.randomSizeLineCache.clear();
+    this.needsRender = true;
   }
 
   public setStandbyImage(imagePath: string | null): void {
@@ -119,6 +129,7 @@ export class AnimationRenderer {
       const img = new Image();
       img.onload = () => {
         this.standbyImage = img;
+        this.needsRender = true;
       };
       img.onerror = () => {
         console.warn('Failed to load standby image:', imagePath);
@@ -126,6 +137,7 @@ export class AnimationRenderer {
       img.src = imagePath;
     } else {
       this.standbyImage = null;
+      this.needsRender = true;
     }
   }
 
@@ -144,8 +156,15 @@ export class AnimationRenderer {
   }
 
   public resize(width: number, height: number): void {
-    this.canvas.width = width;
-    this.canvas.height = height;
+    this.viewportWidth = Math.max(1, Math.floor(width));
+    this.viewportHeight = Math.max(1, Math.floor(height));
+    this.devicePixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    this.canvas.width = Math.floor(this.viewportWidth * this.devicePixelRatio);
+    this.canvas.height = Math.floor(this.viewportHeight * this.devicePixelRatio);
+    this.canvas.style.width = `${this.viewportWidth}px`;
+    this.canvas.style.height = `${this.viewportHeight}px`;
+    this.ctx.setTransform(this.devicePixelRatio, 0, 0, this.devicePixelRatio, 0, 0);
+    this.needsRender = true;
   }
 
   public destroy(): void {
@@ -153,16 +172,17 @@ export class AnimationRenderer {
     this.standbyImage = null;
     this.backgroundImageCache = null;
     this.scatterCharPositions.clear();
+    this.randomSizeLineCache.clear();
   }
 
   // Animation loop
   private animate = (): void => {
     const now = performance.now();
-    const deltaTime = (now - this.lastFrameTime) / 1000;
+    const deltaTime = Math.min(0.1, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
-    // Update animation states
-    if (this.isPlaying) {
+    const shouldRender = this.isPlaying || this.needsRender || this.charBounceExitActive;
+    if (shouldRender && this.isPlaying) {
       this.wavePhase += this.WAVE_SPEED * deltaTime * 60;
       this.charBouncePhase += this.CHAR_BOUNCE_SPEED * deltaTime * 60;
       this.randomSizeBreathingTime += deltaTime;
@@ -184,16 +204,18 @@ export class AnimationRenderer {
       }
     }
 
-    // Render frame
-    this.render();
+    if (shouldRender) {
+      this.render();
+      this.needsRender = false;
+    }
 
     this.animationFrameId = requestAnimationFrame(this.animate);
   };
 
   // Main render function
   private render(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
 
     // Clear background
     this.ctx.fillStyle = colorToCSS(this.style.backgroundColor);
@@ -274,6 +296,7 @@ export class AnimationRenderer {
       const img = new Image();
       img.onload = () => {
         this.backgroundImageCache = { path: imagePath, img };
+        this.needsRender = true;
       };
       img.onerror = () => {
         console.warn('Failed to load background image:', imagePath);
@@ -313,8 +336,8 @@ export class AnimationRenderer {
   private renderStandbyImage(): void {
     if (!this.standbyImage) return;
 
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const imgAspect = this.standbyImage.width / this.standbyImage.height;
     const canvasAspect = width / height;
 
@@ -345,8 +368,8 @@ export class AnimationRenderer {
   }
 
   private renderSmooth(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.5;
     const visibleCount = Math.ceil(height / lineHeight);
 
@@ -372,8 +395,8 @@ export class AnimationRenderer {
   }
 
   private renderFade(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.5;
     const centerY = height / 2;
 
@@ -396,8 +419,8 @@ export class AnimationRenderer {
   }
 
   private renderScale(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.8;
     const centerY = height / 2;
 
@@ -421,8 +444,8 @@ export class AnimationRenderer {
   }
 
   private renderKaraoke(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.5;
     const centerY = height / 2;
 
@@ -443,8 +466,8 @@ export class AnimationRenderer {
   }
 
   private renderBounce(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.6;
     const centerY = height / 2;
 
@@ -467,8 +490,8 @@ export class AnimationRenderer {
   }
 
   private renderWave(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.5;
     const centerY = height / 2;
 
@@ -491,8 +514,8 @@ export class AnimationRenderer {
   }
 
   private renderPulse(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.6;
     const centerY = height / 2;
 
@@ -513,8 +536,8 @@ export class AnimationRenderer {
   }
 
   private renderTypewriter(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const centerY = height / 2;
 
     if (this.currentLineIndex < 0 || this.currentLineIndex >= this.lyrics.length) {
@@ -546,8 +569,8 @@ export class AnimationRenderer {
   }
 
   private renderSlideIn(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const lineHeight = this.style.fontSize * 1.6;
     const centerY = height / 2;
 
@@ -585,8 +608,8 @@ export class AnimationRenderer {
   }
 
   private renderCharBounce(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const centerY = height / 2;
     const lineHeight = this.style.fontSize * 1.8;
 
@@ -632,8 +655,8 @@ export class AnimationRenderer {
   }
 
   private renderScatter(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const centerY = height / 2;
 
     if (this.currentLineIndex < 0 || this.currentLineIndex >= this.lyrics.length) {
@@ -682,8 +705,8 @@ export class AnimationRenderer {
   }
 
   private renderFloat3D(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const centerY = height / 2;
     const lineHeight = this.style.fontSize * 1.8;
 
@@ -719,8 +742,8 @@ export class AnimationRenderer {
   }
 
   private renderRandomSize(): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const centerY = height / 2;
     const rowSpacing = -this.style.fontSize * 0.1;
 
@@ -745,6 +768,10 @@ export class AnimationRenderer {
       const params = this.randomSizeParams(rows, this.style.fontSize, this.currentLineIndex);
       lineData = { rows, params };
       this.randomSizeLineCache.set(cacheKey, lineData);
+      if (this.randomSizeLineCache.size > 100) {
+        const oldestKey = this.randomSizeLineCache.keys().next().value;
+        if (oldestKey !== undefined) this.randomSizeLineCache.delete(oldestKey);
+      }
     }
 
     this.ctx.save();
@@ -791,14 +818,11 @@ export class AnimationRenderer {
     const breathingGlowRadius = 4 + (Math.sin(breathingPhase * Math.PI * 2) + 1) / 2 * 8;
 
     // Draw each row
-    let paramIndex = 0;
     const safeWidth = width * 0.92;
 
     for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
       const row = rows[rowIdx];
-      const rowParamCount = row.length;
-      const rowParams = params.slice(paramIndex, paramIndex + rowParamCount);
-      paramIndex += rowParamCount;
+      const rowParams = params[rowIdx] ?? [];
 
       // Calculate row width
       let rowWidth = 0;
@@ -856,8 +880,8 @@ export class AnimationRenderer {
     opacity: number,
     scale: number = 1
   ): void {
-    const width = this.canvas.width;
-    const height = this.canvas.height;
+    const width = this.viewportWidth;
+    const height = this.viewportHeight;
     const y = height / 2 + yOffset;
 
     this.drawLine(text, width / 2, y, color, opacity, 'center', scale);
@@ -1245,7 +1269,7 @@ export class AnimationRenderer {
 
       for (let charIdx = 0; charIdx < row.length; charIdx++) {
         const isBig = charIdx === bigCharIdx;
-        const scale = isBig ? baseSize * bigRatio : baseSize * normalRatio;
+        const scale = isBig ? bigRatio : normalRatio;
         rowParams.push({ scale, isBig });
       }
 
@@ -1261,8 +1285,8 @@ export class AnimationRenderer {
   }
 
   private getTextAlign(): CanvasTextAlign {
-    if (this.style.alignment === 'center') return 'center';
-    if (this.style.alignment === 'right') return 'right';
+    if (this.style.alignment === TextAlignmentType.Center) return 'center';
+    if (this.style.alignment === TextAlignmentType.Trailing) return 'right';
     return 'left';
   }
 
@@ -1317,7 +1341,7 @@ export class AnimationRenderer {
     // Cleanup old scatter positions
     if (this.scatterCharPositions.size > 10) {
       const firstKey = this.scatterCharPositions.keys().next().value;
-      this.scatterCharPositions.delete(firstKey);
+      if (firstKey !== undefined) this.scatterCharPositions.delete(firstKey);
     }
   }
 }

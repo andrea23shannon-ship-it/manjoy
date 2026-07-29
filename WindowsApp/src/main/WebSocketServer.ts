@@ -1,146 +1,229 @@
-// WebSocketServer.ts
-// Windows端 - WebSocket 服务端
-// 接收 iOS LyricsSinger 发来的歌词数据
-// 使用原生 ws 库（非 Socket.IO），因为 iOS 端用的是原生 URLSessionWebSocketTask
-
-import { WebSocketServer as WSServer, WebSocket } from 'ws';
+import { timingSafeEqual } from 'crypto';
 import { createServer, IncomingMessage } from 'http';
 import { EventEmitter } from 'events';
+import { AddressInfo } from 'net';
+import { RawData, WebSocket, WebSocketServer as WSServer } from 'ws';
 
 interface ClientInfo {
   ws: WebSocket;
   name: string;
 }
 
-/**
- * WebSocket 服务端
- * 监听端口 9600，接收 iOS 发来的 JSON PeerMessage
- */
+interface DecodedPeerMessage {
+  type: 'songLoaded' | 'playbackSync' | 'lineChanged' | 'playbackControl';
+  payload: Record<string, unknown>;
+}
+
+const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+const AUTH_TIMEOUT_MS = 10_000;
+const RATE_WINDOW_MS = 10_000;
+const MAX_MESSAGES_PER_WINDOW = 400;
+const MESSAGE_TYPES = new Set(['songLoaded', 'playbackSync', 'lineChanged', 'playbackControl']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function safeEqual(actual: string, expected: string): boolean {
+  const actualBuffer = Buffer.from(actual, 'utf8');
+  const expectedBuffer = Buffer.from(expected, 'utf8');
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
+}
+
+function isFiniteNumber(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function isBoundedText(value: unknown, maxLength: number, allowEmpty = true): value is string {
+  return typeof value === 'string' && value.length <= maxLength && (allowEmpty || value.trim().length > 0);
+}
+
+function isValidPeerMessage(message: DecodedPeerMessage): boolean {
+  const payload = message.payload;
+  switch (message.type) {
+    case 'songLoaded': {
+      if (!isRecord(payload.song) || !Array.isArray(payload.lyrics) || payload.lyrics.length > 5000) return false;
+      if (!isBoundedText(payload.song.title, 500, false) || !isBoundedText(payload.song.artist, 500)) return false;
+      return payload.lyrics.every((line) => {
+        if (!isRecord(line)) return false;
+        return isFiniteNumber(line.time, 0, 86_400)
+          && isBoundedText(line.text, 2000)
+          && (line.translation === undefined || isBoundedText(line.translation, 2000));
+      });
+    }
+    case 'playbackSync':
+      return isFiniteNumber(payload.currentTime, 0, 86_400)
+        && typeof payload.isPlaying === 'boolean'
+        && (payload.lineProgress === undefined || isFiniteNumber(payload.lineProgress, 0, 1));
+    case 'lineChanged':
+      return Number.isInteger(payload.lineIndex)
+        && isFiniteNumber(payload.lineIndex, -1, 4999)
+        && isFiniteNumber(payload.currentTime, 0, 86_400);
+    case 'playbackControl':
+      return payload.action === 'play' || payload.action === 'pause' || payload.action === 'stop';
+  }
+}
+
+function decodePeerMessage(parsed: Record<string, unknown>): DecodedPeerMessage | null {
+  if (typeof parsed.type !== 'string' || !MESSAGE_TYPES.has(parsed.type)) return null;
+
+  let payload: unknown = parsed.payload;
+  if (typeof payload === 'string') {
+    if (payload.length > MAX_MESSAGE_BYTES * 2 || payload.length % 4 !== 0
+        || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) return null;
+    try {
+      payload = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
+    } catch {
+      return null;
+    }
+  }
+  if (!isRecord(payload)) return null;
+
+  const message = { type: parsed.type, payload } as DecodedPeerMessage;
+  return isValidPeerMessage(message) ? message : null;
+}
+
 export class WebSocketServer extends EventEmitter {
-  private port: number;
   private httpServer: ReturnType<typeof createServer> | null = null;
   private wss: WSServer | null = null;
   private clients: Map<string, ClientInfo> = new Map();
   private isRunning = false;
   private clientIdCounter = 0;
 
-  constructor(port: number) {
+  constructor(
+    private readonly port: number,
+    private readonly pairCodeProvider: () => string,
+  ) {
     super();
-    this.port = port;
   }
 
   start(): void {
-    if (this.isRunning) return;
+    if (this.isRunning || this.httpServer) return;
 
-    this.httpServer = createServer();
-    this.wss = new WSServer({ server: this.httpServer });
-
-    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-      const clientId = `client_${++this.clientIdCounter}`;
-      let deviceName = 'Unknown';
-
-      console.log(`[WebSocketServer] 新连接: ${clientId}`);
-
-      // 保存客户端
-      this.clients.set(clientId, { ws, name: deviceName });
-
-      ws.on('message', (data: Buffer | string) => {
-        try {
-          const str = typeof data === 'string' ? data : data.toString('utf-8');
-          const parsed = JSON.parse(str);
-
-          // 检查是否是设备标识消息
-          if (parsed.type === 'identify' && parsed.name) {
-            deviceName = parsed.name;
-            this.clients.set(clientId, { ws, name: deviceName });
-            console.log(`[WebSocketServer] 设备标识: ${deviceName}`);
-            this.emit('connection', true, deviceName);
-            return;
-          }
-
-          // PeerMessage 格式: { type: "songLoaded"|"playbackSync"|..., payload: "<base64>" }
-          if (parsed.type && parsed.payload !== undefined) {
-            // iOS 的 JSONEncoder 将 Data 编码为 base64 字符串
-            // 解码 payload
-            let decodedPayload: any;
-            if (typeof parsed.payload === 'string') {
-              const buf = Buffer.from(parsed.payload, 'base64');
-              decodedPayload = JSON.parse(buf.toString('utf-8'));
-            } else {
-              // payload 已经是对象（不应该发生，但兼容处理）
-              decodedPayload = parsed.payload;
-            }
-
-            const message = {
-              type: parsed.type,
-              payload: decodedPayload,
-            };
-
-            console.log(`[WebSocketServer] 收到消息: ${message.type} from ${deviceName}`);
-            this.emit('message', message);
-          }
-        } catch (error) {
-          console.error('[WebSocketServer] 解析消息失败:', error);
-        }
-      });
-
-      ws.on('close', () => {
-        this.clients.delete(clientId);
-        console.log(`[WebSocketServer] 断开: ${clientId} (${deviceName})`);
-        if (this.clients.size === 0) {
-          this.emit('connection', false, deviceName);
-        }
-      });
-
-      ws.on('error', (error: Error) => {
-        console.error(`[WebSocketServer] 错误 ${clientId}:`, error.message);
-      });
-
-      // 首次连接也发一次事件
-      this.emit('connection', true, deviceName);
+    this.httpServer = createServer((_request, response) => {
+      response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Not Found');
+    });
+    this.wss = new WSServer({
+      server: this.httpServer,
+      maxPayload: MAX_MESSAGE_BYTES,
+      perMessageDeflate: false,
+      clientTracking: false,
     });
 
-    this.httpServer.listen(this.port, () => {
+    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => this.handleConnection(ws, req));
+    this.httpServer.on('error', (error: Error) => this.emit('error', error));
+    this.httpServer.listen(this.port, '0.0.0.0', () => {
       this.isRunning = true;
-      console.log(`[WebSocketServer] 启动在端口 ${this.port}`);
+      this.emit('listening', this.getListeningPort());
+      console.log(`[WebSocketServer] 启动在端口 ${this.getListeningPort()}`);
+    });
+  }
+
+  private handleConnection(ws: WebSocket, req: IncomingMessage): void {
+    const clientId = `client_${++this.clientIdCounter}`;
+    let authenticated = false;
+    let deviceName = '未知设备';
+    let rateWindowStarted = Date.now();
+    let messageCount = 0;
+    const authTimer = setTimeout(() => ws.close(1008, 'Pairing required'), AUTH_TIMEOUT_MS);
+
+    console.log(`[WebSocketServer] 待配对连接: ${req.socket.remoteAddress ?? 'unknown'}`);
+
+    ws.on('message', (rawData: RawData) => {
+      const now = Date.now();
+      if (now - rateWindowStarted >= RATE_WINDOW_MS) {
+        rateWindowStarted = now;
+        messageCount = 0;
+      }
+      messageCount += 1;
+      if (messageCount > MAX_MESSAGES_PER_WINDOW) {
+        ws.close(1008, 'Rate limit exceeded');
+        return;
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawData.toString());
+      } catch {
+        ws.close(1007, 'Invalid JSON');
+        return;
+      }
+      if (!isRecord(parsed)) {
+        ws.close(1008, 'Invalid message');
+        return;
+      }
+
+      if (!authenticated) {
+        const suppliedCode = typeof parsed.pairCode === 'string' ? parsed.pairCode.trim() : '';
+        const expectedCode = this.pairCodeProvider().trim();
+        if (parsed.type !== 'identify' || !expectedCode || !safeEqual(suppliedCode, expectedCode)) {
+          ws.send(JSON.stringify({ type: 'identified', ok: false, error: '配对码错误' }));
+          ws.close(1008, 'Pairing failed');
+          return;
+        }
+
+        authenticated = true;
+        clearTimeout(authTimer);
+        deviceName = isBoundedText(parsed.name, 80, false) ? parsed.name.trim() : '未知设备';
+        this.clients.set(clientId, { ws, name: deviceName });
+        ws.send(JSON.stringify({ type: 'identified', ok: true }));
+        this.emit('connection', true, deviceName);
+        console.log(`[WebSocketServer] 已配对: ${deviceName}`);
+        return;
+      }
+
+      const message = decodePeerMessage(parsed);
+      if (!message) {
+        ws.close(1008, 'Invalid peer message');
+        return;
+      }
+      this.emit('message', message);
     });
 
-    this.httpServer.on('error', (error: Error) => {
-      console.error('[WebSocketServer] HTTP服务器错误:', error);
+    ws.on('close', () => {
+      clearTimeout(authTimer);
+      if (!authenticated) return;
+      this.clients.delete(clientId);
+      if (this.clients.size === 0) this.emit('connection', false, deviceName);
+      console.log(`[WebSocketServer] 断开: ${deviceName}`);
+    });
+
+    ws.on('error', (error: Error) => {
+      console.error(`[WebSocketServer] 连接错误 ${clientId}:`, error.message);
     });
   }
 
   stop(): void {
-    if (!this.isRunning) return;
+    if (!this.httpServer) return;
+    this.disconnectAll(1001, 'Server stopping');
+    this.wss?.close();
+    this.wss = null;
+    this.httpServer.close();
+    this.httpServer = null;
+    this.isRunning = false;
+  }
 
+  disconnectAll(code = 1012, reason = 'Server restart'): void {
     this.clients.forEach(({ ws }) => {
-      try { ws.close(); } catch (e) { /* ignore */ }
+      try { ws.close(code, reason); } catch { /* connection already closed */ }
     });
     this.clients.clear();
-
-    if (this.wss) {
-      this.wss.close();
-      this.wss = null;
-    }
-    if (this.httpServer) {
-      this.httpServer.close();
-      this.httpServer = null;
-    }
-
-    this.isRunning = false;
-    console.log('[WebSocketServer] 已停止');
   }
 
   getConnectedCount(): number {
     return this.clients.size;
   }
 
-  broadcast(data: any): void {
-    const str = JSON.stringify(data);
+  getListeningPort(): number {
+    const address = this.httpServer?.address();
+    return address && typeof address !== 'string' ? (address as AddressInfo).port : this.port;
+  }
+
+  broadcast(data: unknown): void {
+    const serialized = JSON.stringify(data);
     this.clients.forEach(({ ws }) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(str);
-      }
+      if (ws.readyState === WebSocket.OPEN) ws.send(serialized);
     });
   }
 }

@@ -842,8 +842,8 @@ export class AnimationRenderer {
   }
 
   private getTextAlign(): CanvasTextAlign {
-    if (this.style.alignment === 'center') return 'center';
-    if (this.style.alignment === 'right') return 'right';
+    if (this.style.alignment === TextAlignmentType.Center) return 'center';
+    if (this.style.alignment === TextAlignmentType.Trailing) return 'right';
     return 'left';
   }
 
@@ -898,7 +898,7 @@ export class AnimationRenderer {
     // Cleanup old scatter positions
     if (this.scatterCharPositions.size > 10) {
       const firstKey = this.scatterCharPositions.keys().next().value;
-      this.scatterCharPositions.delete(firstKey);
+      if (firstKey !== undefined) this.scatterCharPositions.delete(firstKey);
     }
   }
 }

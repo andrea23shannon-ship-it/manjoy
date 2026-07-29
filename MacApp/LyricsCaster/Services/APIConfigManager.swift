@@ -5,6 +5,107 @@
 import Foundation
 import SwiftUI
 
+// MARK: - URLSession macOS 11 兼容扩展
+extension URLSession {
+    @available(macOS, deprecated: 12.0, message: "Use native async API on macOS 12+")
+    func compatData(from url: URL) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { continuation in
+            let task = self.dataTask(with: url) { data, response, error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                } else if let data = data, let response = response {
+                    continuation.resume(returning: (data, response))
+                } else {
+                    continuation.resume(throwing: URLError(.unknown))
+                }
+            }
+            task.resume()
+        }
+    }
+
+    @available(macOS, deprecated: 12.0, message: "Use native async API on macOS 12+")
+    func compatData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { continuation in
+            let task = self.dataTask(with: request) { data, response, error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                } else if let data = data, let response = response {
+                    continuation.resume(returning: (data, response))
+                } else {
+                    continuation.resume(throwing: URLError(.unknown))
+                }
+            }
+            task.resume()
+        }
+    }
+}
+
+private enum APIConfigValidator {
+    private static let allowedURLs: [String: [String: String]] = [
+        "qqMusic": [
+            "search": "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            "lyrics": "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            "searchLegacy": "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+            "lyricsLegacy": "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
+        ],
+        "netease": [
+            "search": "https://music.163.com/api/search/get/web",
+            "lyrics": "https://music.163.com/api/song/lyric"
+        ],
+        "kugou": [
+            "search": "https://mobilecdn.kugou.com/api/v3/search/song",
+            "lyricsSearch": "https://krcs.kugou.com/search",
+            "lyricsDownload": "https://lyrics.kugou.com/download"
+        ]
+    ]
+    private static let allowedHeaderNames = Set(["content-type", "referer", "accept"])
+    private static let allowedMethods = Set(["GET", "POST"])
+
+    static func parse(_ data: Data) -> [String: Any]? {
+        guard data.count <= 128 * 1024,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              isValid(json) else { return nil }
+        return json
+    }
+
+    static func isValid(_ json: [String: Any]) -> Bool {
+        guard let version = json["version"] as? Int, (1...1_000_000).contains(version),
+              let apis = json["apis"] as? [String: Any], !apis.isEmpty else { return false }
+
+        for (source, rawSourceConfig) in apis {
+            guard let allowedEndpoints = allowedURLs[source],
+                  let sourceConfig = rawSourceConfig as? [String: Any],
+                  !sourceConfig.isEmpty else { return false }
+            for (endpoint, rawEndpointConfig) in sourceConfig {
+                guard let expectedURL = allowedEndpoints[endpoint],
+                      let endpointConfig = rawEndpointConfig as? [String: Any],
+                      endpointConfig["url"] as? String == expectedURL else { return false }
+
+                if let method = endpointConfig["method"] as? String,
+                   !allowedMethods.contains(method.uppercased()) { return false }
+                if let headers = endpointConfig["headers"] as? [String: Any] {
+                    for (name, value) in headers {
+                        guard allowedHeaderNames.contains(name.lowercased()),
+                              let stringValue = value as? String,
+                              stringValue.count <= 512 else { return false }
+                    }
+                }
+                if let params = endpointConfig["params"] as? [String: Any] {
+                    guard params.count <= 20 else { return false }
+                    for (name, value) in params {
+                        guard name.count <= 64,
+                              let stringValue = value as? String,
+                              stringValue.count <= 256 else { return false }
+                    }
+                }
+            }
+        }
+
+        if let userAgent = json["userAgent"] as? String, userAgent.count > 512 { return false }
+        return true
+    }
+}
+
 class APIConfigManager: ObservableObject {
     // 配置文件远程URL（多个备选，国内优先用 jsDelivr CDN）
     private let remoteURLs = [
@@ -52,7 +153,7 @@ class APIConfigManager: ObservableObject {
     private func loadCachedConfig() {
         if let cached = UserDefaults.standard.string(forKey: cacheKey),
            let data = cached.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let json = APIConfigValidator.parse(data) {
             self.config = json
             self.configJSON = cached
             self.configVersion = json["version"] as? Int ?? 0
@@ -71,17 +172,21 @@ class APIConfigManager: ObservableObject {
             print("[APIConfig-Mac] 尝试拉取: \(urlStr)")
 
             do {
-                let (data, response) = try await session.data(from: url)
+                let (data, response) = try await session.compatData(from: url)
                 let httpCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
                 guard httpCode == 200,
-                      let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let json = APIConfigValidator.parse(data),
                       let jsonStr = String(data: data, encoding: .utf8) else {
                     print("[APIConfig-Mac] HTTP \(httpCode)，尝试下一个URL...")
                     continue
                 }
 
                 let remoteVersion = json["version"] as? Int ?? 0
+                guard remoteVersion >= self.configVersion else {
+                    print("[APIConfig-Mac] 远程版本 \(remoteVersion) 低于本地 \(self.configVersion)，拒绝降级")
+                    return
+                }
                 self.config = json
                 self.configJSON = jsonStr
 
@@ -140,7 +245,9 @@ class APIConfigManager: ObservableObject {
 
     // MARK: - 推送配置到手机
     func pushConfigToPhone() {
-        guard !configJSON.isEmpty else {
+        guard !configJSON.isEmpty,
+              let data = configJSON.data(using: .utf8),
+              APIConfigValidator.parse(data) != nil else {
             print("[APIConfig-Mac] 无配置可推送")
             return
         }
@@ -164,13 +271,14 @@ class APIConfigManager: ObservableObject {
     // MARK: - 单项检测方法
     private func checkQQMusicSearch() async -> Bool {
         let urlStr = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+        let moduleKey = "music.search.SearchCgiService"
         guard let url = URL(string: urlStr) else {
             print("[APICheck] QQ搜索URL无效")
             return false
         }
 
         let body: [String: Any] = [
-            "req_0": [
+            moduleKey: [
                 "module": "music.search.SearchCgiService",
                 "method": "DoSearchForQQMusicDesktop",
                 "param": [
@@ -181,12 +289,6 @@ class APIConfigManager: ObservableObject {
                     "remoteplace": "txt.mac.search",
                     "searchid": ""
                 ] as [String: Any]
-            ] as [String: Any],
-            "comm": [
-                "uin": 0,
-                "format": "json",
-                "ct": 19,
-                "cv": 1859
             ] as [String: Any]
         ]
 
@@ -198,12 +300,12 @@ class APIConfigManager: ObservableObject {
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
         do {
-            let (data, resp) = try await session.data(for: request)
+            let (data, resp) = try await session.compatData(for: request)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] QQ搜索 HTTP \(code), \(data.count) bytes")
             guard code == 200 else { return false }
             if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let req0 = json["req_0"] as? [String: Any] {
+               let req0 = (json[moduleKey] ?? json["req_0"]) as? [String: Any] {
                 let reqCode = req0["code"] as? Int ?? -1
                 print("[APICheck] QQ搜索 req_0.code=\(reqCode)")
                 if let d = req0["data"] as? [String: Any] {
@@ -235,15 +337,15 @@ class APIConfigManager: ObservableObject {
     private func checkQQMusicLyrics() async -> Bool {
         // 用一个已知的歌曲mid测试: 周杰伦-晴天 003OUlho2HcRHC
         let urlStr = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+        let moduleKey = "music.musichallSong.PlayLyricInfo"
         guard let url = URL(string: urlStr) else { return false }
 
         let body: [String: Any] = [
-            "req_0": [
+            moduleKey: [
                 "module": "music.musichallSong.PlayLyricInfo",
                 "method": "GetPlayLyricInfo",
                 "param": ["songMID": "003OUlho2HcRHC", "songID": 0] as [String: Any]
-            ] as [String: Any],
-            "comm": ["uin": 0, "format": "json", "ct": 24, "cv": 0] as [String: Any]
+            ] as [String: Any]
         ]
 
         var request = URLRequest(url: url)
@@ -254,12 +356,12 @@ class APIConfigManager: ObservableObject {
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
         do {
-            let (data, resp) = try await session.data(for: request)
+            let (data, resp) = try await session.compatData(for: request)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] QQ歌词 HTTP \(code), \(data.count) bytes")
             guard code == 200 else { return false }
             if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let req0 = json["req_0"] as? [String: Any],
+               let req0 = (json[moduleKey] ?? json["req_0"]) as? [String: Any],
                let d = req0["data"] as? [String: Any],
                let lyric = d["lyric"] as? String {
                 return !lyric.isEmpty
@@ -288,7 +390,7 @@ class APIConfigManager: ObservableObject {
         request.setValue("https://music.163.com", forHTTPHeaderField: "Referer")
 
         do {
-            let (data, resp) = try await session.data(for: request)
+            let (data, resp) = try await session.compatData(for: request)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] 网易搜索 HTTP \(code), \(data.count) bytes")
             guard code == 200 else { return false }
@@ -315,7 +417,7 @@ class APIConfigManager: ObservableObject {
         request.setValue("https://music.163.com", forHTTPHeaderField: "Referer")
 
         do {
-            let (data, resp) = try await session.data(for: request)
+            let (data, resp) = try await session.compatData(for: request)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] 网易歌词 HTTP \(code), \(data.count) bytes")
             guard code == 200 else { return false }
@@ -352,7 +454,7 @@ class APIConfigManager: ObservableObject {
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, resp) = try await session.data(for: request)
+            let (data, resp) = try await session.compatData(for: request)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] 酷狗搜索 HTTP \(code), \(data.count) bytes")
             guard code == 200 else { return false }
@@ -396,7 +498,7 @@ class APIConfigManager: ObservableObject {
         searchReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (searchData, searchResp) = try await session.data(for: searchReq)
+            let (searchData, searchResp) = try await session.compatData(for: searchReq)
             let searchCode = (searchResp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] 酷狗歌词-搜索 HTTP \(searchCode)")
             guard searchCode == 200 else { return false }
@@ -422,7 +524,7 @@ class APIConfigManager: ObservableObject {
             var lyricsReq = URLRequest(url: lyricsUrl)
             lyricsReq.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
 
-            let (lyricsData, lyricsResp) = try await session.data(for: lyricsReq)
+            let (lyricsData, lyricsResp) = try await session.compatData(for: lyricsReq)
             let lyricsCode = (lyricsResp as? HTTPURLResponse)?.statusCode ?? 0
             print("[APICheck] 酷狗歌词 HTTP \(lyricsCode), \(lyricsData.count) bytes")
             guard lyricsCode == 200 else { return false }

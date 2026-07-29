@@ -22,22 +22,31 @@ struct LyricsCasterApp: App {
 
     var body: some Scene {
         // 主控制窗口（Mac主屏幕上操作）
-        WindowGroup("民谣棠歌词助手") {
+        WindowGroup("民谣棠投屏助手") {
             MainControlView()
                 .environmentObject(appState)
                 .environmentObject(server)
                 .environmentObject(screenManager)
                 .environmentObject(apiConfigManager)
-                .frame(minWidth: 600, minHeight: 450)
+                .frame(minWidth: 600, idealWidth: 900, minHeight: 450, idealHeight: 600)
+                .preferredColorScheme(.dark)
                 .onAppear {
                     setupServer()
                     setupAPIConfig()
+                    // 将 AppState 注入 ScreenManager（用于自动投影）
+                    screenManager.appState = appState
+                    // 将 ScreenManager 注入 AppState（用于开放麦看板投影切换）
+                    appState.screenManager = screenManager
                 }
         }
-        .defaultSize(width: 900, height: 600)
+        // Note: .defaultSize() requires macOS 13+, removed for compatibility
+        // Default size is handled by .frame() on the view
     }
 
     private func setupServer() {
+        // 注入 MultipeerServer 引用到 AppState（AI校准需要向iPhone发送指令）
+        appState.multipeerServer = server
+
         // 收到手机消息时，交给 AppState 处理
         server.onMessageReceived = { [weak appState] message in
             appState?.handleMessage(message)
@@ -45,9 +54,27 @@ struct LyricsCasterApp: App {
 
         // 连接状态变化
         server.onConnectionChanged = { [weak appState] connected, name in
-            appState?.isPhoneConnected = connected
-            appState?.connectedDeviceName = name
-            appState?.addLog(connected ? "手机 \(name) 已连接" : "手机 \(name) 已断开")
+            guard let appState = appState else { return }
+            let wasConnected = appState.isPhoneConnected
+            appState.isPhoneConnected = connected
+            appState.connectedDeviceName = name
+
+            if connected {
+                if wasConnected {
+                    appState.addLog("手机 \(name) 已连接")
+                } else {
+                    appState.addLog("手机 \(name) 已\(appState.currentSong != nil ? "重新" : "")连接，等待歌词同步...")
+                }
+            } else {
+                // 断连时停止播放、清空歌词
+                appState.isPlaying = false
+                appState.currentSong = nil
+                appState.lyrics = []
+                appState.currentLineIndex = -1
+                appState.currentTime = 0
+                appState.lineProgress = 0
+                appState.addLog("手机 \(name) 已断开，歌词已清空")
+            }
         }
 
         // 自动开始广播

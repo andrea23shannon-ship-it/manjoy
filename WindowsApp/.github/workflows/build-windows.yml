@@ -22,13 +22,13 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Build main process (TypeScript)
-        run: npx tsc -p tsconfig.main.json
+      - name: Typecheck and build
+        run: npm run build
 
-      - name: Build renderer (Vite)
-        run: npx vite build
+      - name: Test WebSocket pairing
+        run: npm test
 
       - name: Package Windows EXE
         run: npx electron-builder --win --publish never

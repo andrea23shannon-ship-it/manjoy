@@ -4,6 +4,72 @@
 
 import Foundation
 
+private enum APIConfigValidator {
+    private static let allowedURLs: [String: [String: String]] = [
+        "qqMusic": [
+            "search": "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            "lyrics": "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            "searchLegacy": "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+            "lyricsLegacy": "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
+        ],
+        "netease": [
+            "search": "https://music.163.com/api/search/get/web",
+            "lyrics": "https://music.163.com/api/song/lyric"
+        ],
+        "kugou": [
+            "search": "https://mobilecdn.kugou.com/api/v3/search/song",
+            "lyricsSearch": "https://krcs.kugou.com/search",
+            "lyricsDownload": "https://lyrics.kugou.com/download"
+        ]
+    ]
+    private static let allowedHeaderNames = Set(["content-type", "referer", "accept"])
+    private static let allowedMethods = Set(["GET", "POST"])
+
+    static func parse(_ data: Data) -> [String: Any]? {
+        guard data.count <= 128 * 1024,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              isValid(json) else { return nil }
+        return json
+    }
+
+    static func isValid(_ json: [String: Any]) -> Bool {
+        guard let version = json["version"] as? Int, (1...1_000_000).contains(version),
+              let apis = json["apis"] as? [String: Any], !apis.isEmpty else { return false }
+
+        for (source, rawSourceConfig) in apis {
+            guard let allowedEndpoints = allowedURLs[source],
+                  let sourceConfig = rawSourceConfig as? [String: Any],
+                  !sourceConfig.isEmpty else { return false }
+            for (endpoint, rawEndpointConfig) in sourceConfig {
+                guard let expectedURL = allowedEndpoints[endpoint],
+                      let endpointConfig = rawEndpointConfig as? [String: Any],
+                      endpointConfig["url"] as? String == expectedURL else { return false }
+
+                if let method = endpointConfig["method"] as? String,
+                   !allowedMethods.contains(method.uppercased()) { return false }
+                if let headers = endpointConfig["headers"] as? [String: Any] {
+                    for (name, value) in headers {
+                        guard allowedHeaderNames.contains(name.lowercased()),
+                              let stringValue = value as? String,
+                              stringValue.count <= 512 else { return false }
+                    }
+                }
+                if let params = endpointConfig["params"] as? [String: Any] {
+                    guard params.count <= 20 else { return false }
+                    for (name, value) in params {
+                        guard name.count <= 64,
+                              let stringValue = value as? String,
+                              stringValue.count <= 256 else { return false }
+                    }
+                }
+            }
+        }
+
+        if let userAgent = json["userAgent"] as? String, userAgent.count > 512 { return false }
+        return true
+    }
+}
+
 class APIConfigManager: ObservableObject {
     static let shared = APIConfigManager()
 
@@ -42,7 +108,7 @@ class APIConfigManager: ObservableObject {
     private func loadCachedConfig() {
         if let cached = UserDefaults.standard.string(forKey: cacheKey),
            let data = cached.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let json = APIConfigValidator.parse(data) {
             self.config = json
             self.configVersion = json["version"] as? Int ?? 0
             self.lastUpdated = json["lastUpdated"] as? String ?? ""
@@ -69,7 +135,7 @@ class APIConfigManager: ObservableObject {
                     continue
                 }
 
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let json = APIConfigValidator.parse(data) {
                     let remoteVersion = json["version"] as? Int ?? 0
                     if remoteVersion >= self.configVersion {
                         applyConfig(json: json, source: "远程")
@@ -92,7 +158,8 @@ class APIConfigManager: ObservableObject {
     // MARK: - 接收 Mac 推送的配置
     func applyPushedConfig(payload: APIConfigPayload) {
         guard let data = payload.configJSON.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let json = APIConfigValidator.parse(data),
+              json["version"] as? Int == payload.version else {
             print("[APIConfig] Mac推送的配置JSON解析失败")
             return
         }
@@ -104,6 +171,10 @@ class APIConfigManager: ObservableObject {
 
     // MARK: - 应用配置
     private func applyConfig(json: [String: Any], source: String) {
+        guard APIConfigValidator.isValid(json) else {
+            print("[APIConfig] 拒绝不符合白名单的\(source)配置")
+            return
+        }
         self.config = json
         let version = json["version"] as? Int ?? 0
         let updated = json["lastUpdated"] as? String ?? ""

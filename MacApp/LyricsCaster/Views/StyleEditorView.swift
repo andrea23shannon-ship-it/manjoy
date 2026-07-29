@@ -21,13 +21,6 @@ struct StyleEditorView: View {
     @State private var previewPulseScale: CGFloat = 1.0
     @State private var previewWavePhase: Double = 0
     @State private var previewWaveTimer: Timer? = nil
-    @State private var previewTypewriterChars: Int = 0
-    @State private var previewTypewriterTimer: Timer? = nil
-    @State private var previewCharBounceCount: Int = 0
-    @State private var previewCharBounceTimer: Timer? = nil
-    @State private var previewCharBounceEntryDone: Bool = false   // 整句渐现是否完成
-    @State private var previewCharBounceScale: CGFloat = 1.0      // 整句缩放
-    @State private var previewCharBounceOpacity: Double = 1.0     // 整句透明度
     // 随机大小预览状态
     @State private var previewRandomSizeScale: CGFloat = 1.0
     @State private var previewRandomSizeOpacity: Double = 1.0
@@ -37,12 +30,44 @@ struct StyleEditorView: View {
     @State private var previewRandomSizeExitOffset: CGFloat = 0   // 上一行退场偏移
     @State private var previewRandomSizeExitActive: Bool = false
     @State private var previewRandomSizePrevLine: Int = -1
+    @State private var previewRandomSizeBreathe: Bool = false     // 放大字呼吸动画
+    @State private var previewRandomSizeVersion: Int = 0          // 版本号防止闭包冲突
+    // 动力学排版预览状态
+    @State private var previewKTScale: CGFloat = 1.0              // 当前行弹入缩放
+    @State private var previewKTOpacity: Double = 1.0             // 当前行弹入透明度
+    @State private var previewKTVersion: Int = 0
+    @State private var previewKTOffsetX: CGFloat = 0              // 水平滑入偏移
+    @State private var previewKTOffsetY: CGFloat = 0              // 垂直滑入偏移
+    @State private var previewKTBlur: CGFloat = 0                 // 运动模糊
+    @State private var previewKTRotation: Double = 0              // Z轴旋转角度
+
+    // 动感金句 预览状态
+    @State private var previewKGReveal: CGFloat = 1
+    @State private var previewKGScale: CGFloat = 1
+    @State private var previewKGOpacity: Double = 1
+    @State private var previewKGVersion: Int = 0
+
+    // 霓虹脉冲 预览状态
+    @State private var previewNPScale: CGFloat = 1
+    @State private var previewNPOpacity: Double = 1
+    @State private var previewNPRing: CGFloat = 1
+    @State private var previewNPVersion: Int = 0
+    private static let previewNeonPalette: [Color] = [
+        Color(red: 0.22, green: 1.0, blue: 0.34), Color(red: 1.0, green: 0.18, blue: 0.62),
+        Color(red: 0.20, green: 0.85, blue: 1.0), Color(red: 1.0, green: 0.55, blue: 0.10),
+        Color(red: 1.0, green: 0.92, blue: 0.22), Color(red: 0.72, green: 0.42, blue: 1.0), Color.white
+    ]
+    // 民谣棠灼哥力作预览状态
+    @State private var previewTZCharScales: [CGFloat] = []
+    @State private var previewTZCharOpacities: [Double] = []
+    @State private var previewTZCharOffsetYs: [CGFloat] = []
+    @State private var previewTZVersion: Int = 0
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // MARK: - 字体设置
-                GroupBox("字体设置") {
+                GroupBox(label: Text("字体设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         // 字体选择
                         HStack {
@@ -102,14 +127,15 @@ struct StyleEditorView: View {
                             if !fontManager.customFonts.isEmpty {
                                 Menu {
                                     ForEach(fontManager.customFonts) { font in
-                                        Button(role: .destructive) {
+                                        Button(action: {
                                             // 如果当前正在使用该字体，切回默认
                                             if appState.style.fontName == font.fontName {
                                                 appState.style.fontName = "PingFang SC"
                                             }
                                             fontManager.removeFont(font)
-                                        } label: {
+                                        }) {
                                             Label("删除 \(font.displayName)", systemImage: "trash")
+                                                .foregroundColor(.red)
                                         }
                                     }
                                 } label: {
@@ -128,7 +154,7 @@ struct StyleEditorView: View {
                             Slider(value: $appState.style.fontSize, in: 20...200, step: 2)
                             Text("\(Int(appState.style.fontSize))pt")
                                 .frame(width: 50)
-                                .monospacedDigit()
+                                .font(.system(.body, design: .monospaced))
                         }
 
                         // 字重
@@ -147,7 +173,7 @@ struct StyleEditorView: View {
                 }
 
                 // MARK: - 颜色设置
-                GroupBox("颜色设置") {
+                GroupBox(label: Text("颜色设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         // 当前行颜色
                         HStack {
@@ -178,45 +204,69 @@ struct StyleEditorView: View {
                 }
 
                 // MARK: - 背景设置
-                GroupBox("背景设置") {
+                GroupBox(label: Text("背景设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("背景色:")
+                            Text("类型:")
                                 .frame(width: 80, alignment: .trailing)
-                            ColorPicker("", selection: bgColorBinding)
-                                .labelsHidden()
+                            Picker("", selection: $appState.style.backgroundMode) {
+                                ForEach(LyricsStyle.BackgroundMode.allCases, id: \.self) { mode in
+                                    Text(mode.rawValue).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 180)
                         }
 
-                        HStack {
-                            Text("透明度:")
-                                .frame(width: 80, alignment: .trailing)
-                            Slider(value: $appState.style.backgroundOpacity, in: 0...1)
-                            Text("\(Int(appState.style.backgroundOpacity * 100))%")
-                                .frame(width: 40)
-                                .monospacedDigit()
-                        }
+                        if appState.style.backgroundMode == .solidColor {
+                            HStack {
+                                Text("背景色:")
+                                    .frame(width: 80, alignment: .trailing)
+                                ColorPicker("", selection: bgColorBinding)
+                                    .labelsHidden()
+                            }
 
-                        // 预设背景
-                        HStack {
-                            Text("预设:")
-                                .frame(width: 80, alignment: .trailing)
-                            Button("纯黑") { applyPresetBG(r: 0, g: 0, b: 0) }
-                            Button("深蓝") { applyPresetBG(r: 0.05, g: 0.05, b: 0.2) }
-                            Button("深紫") { applyPresetBG(r: 0.15, g: 0.05, b: 0.2) }
-                            Button("深红") { applyPresetBG(r: 0.2, g: 0.02, b: 0.02) }
+                            HStack {
+                                Text("透明度:")
+                                    .frame(width: 80, alignment: .trailing)
+                                Slider(value: $appState.style.backgroundOpacity, in: 0...1)
+                                Text("\(Int(appState.style.backgroundOpacity * 100))%")
+                                    .frame(width: 40)
+                                    .font(.system(.body, design: .monospaced))
+                            }
+
+                            HStack {
+                                Text("预设:")
+                                    .frame(width: 80, alignment: .trailing)
+                                Button("纯黑") { applyPresetBG(r: 0, g: 0, b: 0) }
+                                Button("深蓝") { applyPresetBG(r: 0.05, g: 0.05, b: 0.2) }
+                                Button("深紫") { applyPresetBG(r: 0.15, g: 0.05, b: 0.2) }
+                                Button("深红") { applyPresetBG(r: 0.2, g: 0.02, b: 0.02) }
+                            }
+                        } else {
+                            HStack {
+                                Text("背景动画:")
+                                    .frame(width: 80, alignment: .trailing)
+                                Picker("", selection: $appState.style.backgroundAnimation) {
+                                    ForEach(LyricsStyle.BackgroundAnimationType.allCases, id: \.self) { animation in
+                                        Text(animation.rawValue).tag(animation)
+                                    }
+                                }
+                                .frame(width: 160)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
                 }
 
-                // MARK: - 动画设置
-                GroupBox("动画设置") {
+                // MARK: - 歌词动画设置
+                GroupBox(label: Text("歌词动画设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("动画:")
+                            Text("歌词动画:")
                                 .frame(width: 80, alignment: .trailing)
                             Picker("", selection: $appState.style.animationStyle) {
-                                ForEach(LyricsStyle.AnimationStyleType.allCases, id: \.self) { s in
+                                ForEach(LyricsStyle.AnimationStyleType.selectable, id: \.self) { s in
                                     Text(s.rawValue).tag(s)
                                 }
                             }
@@ -238,7 +288,7 @@ struct StyleEditorView: View {
                 }
 
                 // MARK: - 布局设置
-                GroupBox("布局设置") {
+                GroupBox(label: Text("布局设置")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("对齐:")
@@ -257,7 +307,7 @@ struct StyleEditorView: View {
                             Slider(value: $appState.style.lineSpacing, in: 5...50, step: 1)
                             Text("\(Int(appState.style.lineSpacing))")
                                 .frame(width: 30)
-                                .monospacedDigit()
+                                .font(.system(.body, design: .monospaced))
                         }
 
                         HStack {
@@ -272,7 +322,7 @@ struct StyleEditorView: View {
                             Slider(value: $appState.style.padding, in: 10...100, step: 5)
                             Text("\(Int(appState.style.padding))")
                                 .frame(width: 30)
-                                .monospacedDigit()
+                                .font(.system(.body, design: .monospaced))
                         }
 
                         Toggle("显示翻译", isOn: $appState.style.showTranslation)
@@ -282,7 +332,7 @@ struct StyleEditorView: View {
                 }
 
                 // MARK: - 一键主题（带预览）
-                GroupBox("一键主题") {
+                GroupBox(label: Text("一键主题")) {
                     LazyVGrid(columns: [
                         GridItem(.flexible(), spacing: 10),
                         GridItem(.flexible(), spacing: 10),
@@ -298,20 +348,20 @@ struct StyleEditorView: View {
             }
             .padding()
         }
-        .alert("切换主题", isPresented: $showThemeConfirm) {
-            Button("使用该主题") {
-                if let theme = pendingTheme {
-                    applyTheme(theme.style)
+        .alert(isPresented: $showThemeConfirm) {
+            Alert(
+                title: Text("切换主题"),
+                message: Text(pendingTheme.map { "是否切换为「\($0.name)」主题？颜色、背景和动画将被更新，字体设置保持不变。" } ?? ""),
+                primaryButton: .default(Text("使用该主题")) {
+                    if let theme = pendingTheme {
+                        applyTheme(theme.style)
+                    }
+                    pendingTheme = nil
+                },
+                secondaryButton: .cancel(Text("取消")) {
+                    pendingTheme = nil
                 }
-                pendingTheme = nil
-            }
-            Button("取消", role: .cancel) {
-                pendingTheme = nil
-            }
-        } message: {
-            if let theme = pendingTheme {
-                Text("是否切换为「\(theme.name)」主题？颜色、背景和动画将被更新，字体设置保持不变。")
-            }
+            )
         }
     }
 
@@ -321,7 +371,7 @@ struct StyleEditorView: View {
     private var animationPreviewBox: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("效果预览")
+                Text("背景 + 歌词组合预览")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -329,16 +379,54 @@ struct StyleEditorView: View {
 
             // 预览区域
             ZStack {
-                appState.style.backgroundColor.color
-                    .opacity(appState.style.backgroundOpacity)
-
-                VStack(spacing: appState.style.lineSpacing * 0.4) {
-                    ForEach(0..<previewLines.count, id: \.self) { i in
-                        previewLineView(index: i, text: previewLines[i])
+                if appState.style.backgroundMode == .animation {
+                    switch appState.effectiveBackgroundAnimation {
+                    case .starrySky:
+                        StarfieldBackground(compact: true)
+                            .equatable()
+                    case .snowfall:
+                        SnowfallBackground(compact: true)
+                            .equatable()
+                    case .fallingLeaves:
+                        FallingLeavesBackground(compact: true)
+                            .equatable()
+                    case .random:
+                        StarfieldBackground(compact: true)
+                            .equatable()
                     }
+                } else {
+                    appState.style.backgroundColor.color
+                        .opacity(appState.style.backgroundOpacity)
                 }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 16)
+
+                let lyricAnimation = appState.style.effectiveLyricsAnimationStyle
+                // randomSize / kineticTypo 模式使用独立布局
+                if lyricAnimation == .randomSize {
+                    previewRandomSizeLayout
+                } else if lyricAnimation == .kineticGold {
+                    previewKineticGoldLayout
+                } else if lyricAnimation == .neonPulse {
+                    previewNeonPulseLayout
+                } else if lyricAnimation == .kineticTypo {
+                    previewKineticTypoLayout
+                } else if lyricAnimation == .tangzhuo {
+                    previewTangzhuoLayout
+                } else if lyricAnimation == .karaoke {
+                    // karaoke 模式只显示当前行 + 下一行预告（与实际一致）
+                    previewKaraokeLayout
+                } else if lyricAnimation == .none {
+                    // none 模式只显示当前行（与实际一致）
+                    previewNoneLayout
+                } else {
+                    // scale / wave / pulse / float3D：多行列表布局
+                    VStack(alignment: appState.style.alignment.horizontal, spacing: appState.style.lineSpacing * 0.4) {
+                        ForEach(0..<previewLines.count, id: \.self) { i in
+                            previewLineView(index: i, text: previewLines[i])
+                        }
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                }
             }
             .frame(height: 140)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -350,7 +438,6 @@ struct StyleEditorView: View {
         .onAppear { startPreviewTimer() }
         .onDisappear { stopPreviewTimer() }
         .onChange(of: appState.style.animationStyle) { _ in
-            // 切换动画类型时重置预览
             karaokeProgress = 0
             restartPreviewTimer()
         }
@@ -359,6 +446,544 @@ struct StyleEditorView: View {
         }
     }
 
+    // MARK: - None 模式预览布局（只显示当前行）
+    private var previewNoneLayout: some View {
+        VStack(spacing: appState.style.lineSpacing * 0.4) {
+            let style = appState.style
+            let fontName = style.fontName
+            let weight = style.fontWeight.swiftUI
+            if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                Text(previewLines[previewCurrentLine])
+                    .font(.custom(fontName, size: 16))
+                    .fontWeight(weight)
+                    .foregroundColor(style.currentLineColor.color)
+                    .shadow(
+                        color: style.currentLineGlow ? style.currentLineColor.color.opacity(0.6) : .clear,
+                        radius: style.currentLineGlow ? 6 : 0
+                    )
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Karaoke 模式预览布局（当前行 + 下一行预告）
+    private var previewKaraokeLayout: some View {
+        VStack(spacing: appState.style.lineSpacing * 0.6) {
+            let style = appState.style
+            let fontName = style.fontName
+            let weight = style.fontWeight.swiftUI
+            // 当前行（逐字填色）
+            if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                karaokeLineView(text: previewLines[previewCurrentLine], fontName: fontName, weight: weight)
+                    .shadow(
+                        color: style.currentLineGlow ? style.currentLineColor.color.opacity(0.6) : .clear,
+                        radius: style.currentLineGlow ? 6 : 0
+                    )
+            }
+            // 下一行预告
+            let nextIdx = (previewCurrentLine + 1) % previewLines.count
+            Text(previewLines[nextIdx])
+                .font(.custom(fontName, size: 13))
+                .fontWeight(weight)
+                .foregroundColor(style.otherLineColor.color)
+                .opacity(0.4)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - RandomSize 模式预览布局（模拟实际 ZStack 布局）
+    private var previewRandomSizeLayout: some View {
+        let style = appState.style
+        let fontName = style.fontName
+        let weight = style.fontWeight.swiftUI
+
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+
+            ZStack {
+                // === 退场动画层 ===
+                if previewRandomSizeExitActive && previewRandomSizePrevLine >= 0 && previewRandomSizePrevLine < previewLines.count {
+                    previewRandomSizeCharsView(
+                        text: previewLines[previewRandomSizePrevLine],
+                        seed: previewRandomSizePrevLine,
+                        color: style.pastLineColor.color
+                    )
+                    .frame(width: w * 0.92)
+                    .position(x: w * 0.5, y: h * 0.48)
+                    .opacity(previewRandomSizeExitOpacity)
+                    .offset(y: previewRandomSizeExitOffset)
+                }
+
+                // === 当前行 ===
+                if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                    previewRandomSizeCharsView(
+                        text: previewLines[previewCurrentLine],
+                        seed: previewCurrentLine,
+                        color: style.currentLineColor.color
+                    )
+                    .frame(width: w * 0.92)
+                    .scaleEffect(previewRandomSizeScale)
+                    .opacity(previewRandomSizeOpacity)
+                    .blur(radius: previewRandomSizeBlur)
+                    .position(x: w * 0.5, y: h * 0.45)
+                    .shadow(
+                        color: style.currentLineGlow ? style.currentLineColor.color.opacity(0.6) : .clear,
+                        radius: style.currentLineGlow ? 6 : 0
+                    )
+                }
+
+                // === 下一行预告 ===
+                let nextIdx = (previewCurrentLine + 1) % previewLines.count
+                Text(previewLines[nextIdx])
+                    .font(.custom(fontName, size: 9))
+                    .fontWeight(weight)
+                    .foregroundColor(style.otherLineColor.color)
+                    .shadow(color: .black.opacity(0.3), radius: 2, x: 1, y: 1)
+                    .opacity(0.25)
+                    .position(x: w * 0.5, y: h * 0.82)
+                    .animation(.easeInOut(duration: 0.5), value: previewCurrentLine)
+            }
+        }
+    }
+
+    // MARK: - RandomSize 预览字符视图（模拟实际的分行+随机大小布局）
+    @ViewBuilder
+    private func previewRandomSizeCharsView(text: String, seed: Int, color: Color) -> some View {
+        let style = appState.style
+        let fontName = style.fontName
+        let weight = style.fontWeight.swiftUI
+        let chars = Array(text)
+        let baseSize: CGFloat = 12  // 预览区域用较小字号
+
+        // 分行逻辑（与实际一致）
+        let segments = previewRandomSizeSplit(chars: chars, seed: seed)
+        // 计算每字参数（与实际一致的放大/普通比例）
+        let bigRatio: CGFloat = 2.2
+        let normalRatio: CGFloat = 0.75
+        let params: [(CGFloat, Bool)] = {
+            var result: [(CGFloat, Bool)] = []
+            for (si, segment) in segments.enumerated() {
+                let rowSeed = seed * 7 + si * 3 + 1
+                let bigIdx = abs(Int(sin(Double(rowSeed) * 3.7 + 1.2) * Double(segment.count))) % max(1, segment.count)
+                for ci in 0..<segment.count {
+                    let isBig = (ci == bigIdx)
+                    let sz = isBig ? baseSize * bigRatio : baseSize * normalRatio
+                    result.append((sz, isBig))
+                }
+            }
+            return result
+        }()
+
+        // 交错对齐（与实际一致）
+        let alignPattern: [Alignment] = [.leading, .trailing, .center, .trailing, .leading, .center]
+
+        VStack(spacing: -baseSize * 0.1) {
+            ForEach(0..<segments.count, id: \.self) { si in
+                let segment = segments[si]
+                let globalOffset = segments[0..<si].reduce(0) { $0 + $1.count }
+                let alignIdx = (si + abs(seed)) % alignPattern.count
+                let align = alignPattern[alignIdx]
+
+                HStack(alignment: .center, spacing: 0) {
+                    ForEach(0..<segment.count, id: \.self) { ci in
+                        let gIdx = ci + globalOffset
+                        let p = gIdx < params.count ? params[gIdx] : (baseSize, false)
+                        let glowRadius: CGFloat = style.currentLineGlow ? (p.1 ? 8 : 4) : 0
+                        let glowColor = style.currentLineGlow ? color.opacity(0.5) : Color.clear
+                        // 放大字呼吸动画
+                        let breatheScale: CGFloat = p.1 ? (previewRandomSizeBreathe ? 1.06 : 0.94) : 1.0
+                        Text(String(segment[ci]))
+                            .font(.custom(fontName, size: p.0))
+                            .fontWeight(p.1 ? .bold : weight)
+                            .foregroundColor(color)
+                            .shadow(color: glowColor, radius: glowRadius)
+                            .shadow(color: .black.opacity(0.7), radius: 1, x: 1, y: 1.5)
+                            .shadow(color: .black.opacity(0.35), radius: 3, x: 1.5, y: 2.5)
+                            .scaleEffect(breatheScale)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: align)
+            }
+        }
+    }
+
+    // 预览用分行函数（与实际 randomSizeSplitLine 一致）
+    private func previewRandomSizeSplit(chars: [Character], seed: Int) -> [[Character]] {
+        let total = chars.count
+        guard total > 0 else { return [chars] }
+        let charsPerRow = max(3, min(8, total / 2 + (abs(seed) % 2)))
+        if total <= charsPerRow { return [chars] }
+
+        var result: [[Character]] = []
+        var start = 0
+        var lineIdx = 0
+        while start < total {
+            let jitter = (lineIdx == 0) ? 0 : ((seed + lineIdx) % 3 - 1)
+            let count = max(2, charsPerRow + jitter)
+            let end = min(total, start + count)
+            result.append(Array(chars[start..<end]))
+            start = end
+            lineIdx += 1
+        }
+        return result
+    }
+
+    // MARK: - KineticTypo 动力学排版预览布局（整行方向性滑入 + 旧行飞角落）
+    // 预览用滑入方向
+    private static let previewKTDirs: [(dx: CGFloat, dy: CGFloat)] = [
+        ( 1.0,  0.0), (-1.0, 0.0), (0.0, 0.8), (0.0, -0.8),
+        ( 0.8,  0.5), (-0.8, 0.5), (0.8, -0.5), (-0.8, -0.5),
+    ]
+
+    // MARK: - 霓虹脉冲 预览（霓虹色 + 发光 + 光圈 + 弹跳）
+    private var previewNeonPulseLayout: some View {
+        let style = appState.style
+        let color = Self.previewNeonPalette[abs(previewCurrentLine) % Self.previewNeonPalette.count]
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                Circle()
+                    .stroke(color, lineWidth: 1.5)
+                    .frame(width: h * 0.34, height: h * 0.34)
+                    .shadow(color: color.opacity(0.8), radius: 4)
+                    .scaleEffect(previewNPRing)
+                    .opacity(Double(min(1, previewNPRing)) * 0.18)
+                    .position(x: w * 0.28, y: h * 0.66)
+                if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                    previewNPBlock(text: previewLines[previewCurrentLine], color: color, seed: previewCurrentLine, style: style, w: w)
+                        .scaleEffect(previewNPScale)
+                        .opacity(previewNPOpacity)
+                        .position(x: w * 0.5, y: h * 0.5)
+                }
+            }
+        }
+    }
+
+    private func previewNPBlock(text: String, color: Color, seed: Int, style: LyricsStyle, w: CGFloat) -> some View {
+        let tokens = kgPvTokenize(text)
+        let count = tokens.count
+        let cnt = max(1, count)
+        let base: CGFloat = 14
+        let bigRatio: CGFloat = cnt <= 3 ? 1.7 : (cnt <= 6 ? 1.4 : 1.2)
+        let normalRatio: CGFloat = 0.82
+        let bigIdx = count == 0 ? -1 : abs(seed &* 2654435761 &+ count) % count
+        func tokSize(_ i: Int) -> CGFloat { i == bigIdx ? base * bigRatio : base * normalRatio }
+        func tokW(_ i: Int) -> CGFloat {
+            var ww: CGFloat = 0
+            for ch in tokens[i] { ww += kgPvIsCJK(ch) ? tokSize(i) * 1.02 : tokSize(i) * 0.6 }
+            return ww + tokSize(i) * 0.32
+        }
+        let safeW = w * 0.9
+        var rows: [[Int]] = []; var cur: [Int] = []; var curW: CGFloat = 0
+        for i in 0..<count {
+            let tw = tokW(i)
+            if !cur.isEmpty && curW + tw > safeW { rows.append(cur); cur = []; curW = 0 }
+            cur.append(i); curW += tw
+        }
+        if !cur.isEmpty { rows.append(cur) }
+        return VStack(spacing: -base * 0.04) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { item in
+                let row = item.element
+                let rowW = row.reduce(CGFloat(0)) { $0 + tokW($1) }
+                let sc = rowW > safeW ? safeW / rowW : 1.0
+                HStack(alignment: .lastTextBaseline, spacing: base * 0.16) {
+                    ForEach(row, id: \.self) { i in
+                        Text(tokens[i])
+                            .font(.custom(style.fontName, size: tokSize(i)))
+                            .fontWeight(style.fontWeight.swiftUI)
+                            .foregroundColor(color)
+                            .shadow(color: color.opacity(0.9), radius: i == bigIdx ? 6 : 4)
+                    }
+                }
+                .scaleEffect(sc)
+            }
+        }
+    }
+
+    private func startPreviewNeonPulseAnimation() {
+        previewNPVersion += 1
+        previewNPScale = 0.3; previewNPOpacity = 0; previewNPRing = 0
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.45)) { previewNPScale = 1; previewNPOpacity = 1 }
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.5)) { previewNPRing = 1 }
+    }
+
+    // MARK: - 动感金句 预览（金白错落 + 左→右扫光揭示）
+    private var previewKineticGoldLayout: some View {
+        let style = appState.style
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                if previewCurrentLine >= 0 && previewCurrentLine < previewLines.count {
+                    previewKGBlock(text: previewLines[previewCurrentLine], seed: previewCurrentLine, style: style, w: w)
+                        .scaleEffect(previewKGScale)
+                        .opacity(previewKGOpacity)
+                        .mask(
+                            GeometryReader { mg in
+                                HStack(spacing: 0) {
+                                    Rectangle().frame(width: mg.size.width * min(1, max(0, previewKGReveal)))
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        )
+                        .position(x: w * 0.5, y: h * 0.5)
+                }
+            }
+        }
+    }
+
+    private func kgPvIsCJK(_ ch: Character) -> Bool {
+        guard let s = ch.unicodeScalars.first?.value else { return false }
+        return (s >= 0x4E00 && s <= 0x9FFF) || (s >= 0x3400 && s <= 0x4DBF)
+    }
+    private func kgPvTokenize(_ text: String) -> [String] {
+        var tokens: [String] = []; var buf = ""
+        func flush() { if !buf.isEmpty { tokens.append(buf); buf = "" } }
+        for ch in text {
+            if ch == " " { flush() }
+            else if kgPvIsCJK(ch) { flush(); tokens.append(String(ch)) }
+            else { buf.append(ch) }
+        }
+        flush(); return tokens
+    }
+
+    private func previewKGBlock(text: String, seed: Int, style: LyricsStyle, w: CGFloat) -> some View {
+        let tokens = kgPvTokenize(text)
+        let count = tokens.count
+        let cnt = max(1, count)
+        let base: CGFloat = 13
+        let bigRatio: CGFloat = cnt <= 3 ? 2.0 : (cnt <= 5 ? 1.6 : (cnt <= 8 ? 1.35 : 1.15))
+        let normalRatio: CGFloat = 0.74
+        let bigIdx = count == 0 ? -1 : abs(seed &* 2654435761 &+ count) % count
+        let goldColor = style.currentLineColor.color
+        func tokSize(_ i: Int) -> CGFloat { i == bigIdx ? base * bigRatio : base * normalRatio }
+        let secondGold = count <= 1 ? -1 : (bigIdx == 0 ? count - 1 : 0)
+        func tokGold(_ i: Int) -> Bool { i == bigIdx || i == secondGold }
+        func tokW(_ i: Int) -> CGFloat {
+            var ww: CGFloat = 0
+            for ch in tokens[i] { ww += kgPvIsCJK(ch) ? tokSize(i) * 1.02 : tokSize(i) * 0.6 }
+            return ww + tokSize(i) * 0.3
+        }
+        let safeW = w * 0.9
+        var rows: [[Int]] = []; var cur: [Int] = []; var curW: CGFloat = 0
+        for i in 0..<count {
+            let tw = tokW(i)
+            if !cur.isEmpty && curW + tw > safeW { rows.append(cur); cur = []; curW = 0 }
+            cur.append(i); curW += tw
+        }
+        if !cur.isEmpty { rows.append(cur) }
+
+        return VStack(spacing: base * 0.05) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { item in
+                let row = item.element
+                let rowW = row.reduce(CGFloat(0)) { $0 + tokW($1) }
+                let sc = rowW > safeW ? safeW / rowW : 1.0
+                HStack(alignment: .lastTextBaseline, spacing: base * 0.14) {
+                    ForEach(row, id: \.self) { i in
+                        Text(tokens[i])
+                            .font(.custom(style.fontName, size: tokSize(i)))
+                            .fontWeight(style.fontWeight.swiftUI)
+                            .foregroundColor(tokGold(i) ? goldColor : .white)
+                            .shadow(color: .black.opacity(0.6), radius: 1, x: 0.5, y: 1)
+                    }
+                }
+                .scaleEffect(sc)
+            }
+        }
+    }
+
+    private func startPreviewKineticGoldAnimation() {
+        previewKGVersion += 1
+        previewKGReveal = 0; previewKGScale = 0.9; previewKGOpacity = 0
+        withAnimation(.easeOut(duration: 0.35)) { previewKGScale = 1; previewKGOpacity = 1 }
+        withAnimation(.easeInOut(duration: 0.6)) { previewKGReveal = 1.15 }
+    }
+
+    private var previewKineticTypoLayout: some View {
+        let style = appState.style
+        let fontName = style.fontName
+
+        // 旧行角落位置
+        let cornerPositions: [(x: CGFloat, y: CGFloat, fScale: CGFloat, rot: Double)] = [
+            (0.15, 0.14, 0.30, -3.0),
+            (0.85, 0.14, 0.26,  3.0),
+            (0.15, 0.86, 0.22,  2.5),
+        ]
+
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+
+            ZStack {
+                // 旧行（飞到角落的小字）
+                ForEach(2..<min(previewLines.count, 5), id: \.self) { i in
+                    let displayIdx = (previewCurrentLine - i + previewLines.count) % previewLines.count
+                    let text = previewLines[displayIdx]
+                    let cornerIdx = min(i - 2, cornerPositions.count - 1)
+                    let corner = cornerPositions[cornerIdx]
+                    let color = style.pastLineColor.color
+                    let baseFontSize: CGFloat = 14
+
+                    Text(text)
+                        .font(.custom(fontName, size: baseFontSize * corner.fScale))
+                        .fontWeight(style.fontWeight.swiftUI)
+                        .foregroundColor(color)
+                        .shadow(color: color.opacity(0.3), radius: 3)
+                        .shadow(color: .black.opacity(0.5), radius: 1, x: 1, y: 1)
+                        .rotationEffect(.degrees(corner.rot))
+                        .opacity(max(0.15, 0.35 - Double(i - 2) * 0.1))
+                        .position(x: corner.x * w, y: corner.y * h)
+                }
+
+                // 当前行（全局颜色 + 发光 + 方向滑入 + 自动换行）
+                let currentText = previewLines[previewCurrentLine]
+                let baseFontSize: CGFloat = 14
+                let currentColor = style.currentLineColor.color
+
+                Text(currentText)
+                    .font(.custom(fontName, size: baseFontSize))
+                    .fontWeight(style.fontWeight.swiftUI)
+                    .foregroundColor(currentColor)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+                    .frame(maxWidth: w * 0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: style.currentLineGlow ? currentColor.opacity(0.9) : .clear,
+                            radius: style.currentLineGlow ? 5 : 0)
+                    .shadow(color: .black.opacity(0.6), radius: 1, x: 1, y: 1.5)
+                .scaleEffect(previewKTScale)
+                .opacity(previewKTOpacity)
+                .blur(radius: previewKTBlur)
+                .rotationEffect(.degrees(previewKTRotation))
+                .rotation3DEffect(
+                    .degrees(Double(previewKTOffsetX) * 0.12),
+                    axis: (x: 0, y: 1, z: 0),
+                    perspective: 0.4
+                )
+                .rotation3DEffect(
+                    .degrees(Double(previewKTOffsetY) * 0.15),
+                    axis: (x: 1, y: 0, z: 0),
+                    perspective: 0.4
+                )
+                .offset(x: previewKTOffsetX, y: previewKTOffsetY)
+                .position(x: w * 0.5, y: h * 0.42)
+            }
+        }
+    }
+
+    private func startPreviewKineticTypoAnimation() {
+        previewKTVersion += 1
+        let version = previewKTVersion
+
+        // 选择随机滑入方向
+        let dirIdx = abs(previewCurrentLine * 37 + 13) % Self.previewKTDirs.count
+        let dir = Self.previewKTDirs[dirIdx]
+
+        // 初始状态：可见 + 大角度Z轴旋转 + 偏移
+        let rotDir: Double = dir.dx > 0 ? 1.0 : -1.0
+        previewKTOffsetX = dir.dx * 150
+        previewKTOffsetY = dir.dy * 90
+        previewKTScale = 0.50
+        previewKTOpacity = 0.75                          // 入场就可见（旋转才看得到）
+        previewKTBlur = 5
+        previewKTRotation = rotDir * 35                  // 大角度倾斜
+
+        // Z轴旋转 + 3D弹簧入场
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [self] in
+            guard previewKTVersion == version else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.65, blendDuration: 0.05)) {
+                previewKTOffsetX = 0
+                previewKTOffsetY = 0
+                previewKTScale = 1.0
+                previewKTOpacity = 1.0
+                previewKTBlur = 0
+                previewKTRotation = 0
+            }
+        }
+    }
+
+    // MARK: - 民谣棠灼哥力作预览
+
+    private var previewTangzhuoLayout: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let style = appState.style
+            let fontName = style.fontName
+            let baseFontSize: CGFloat = 13
+            let currentText = previewLines[previewCurrentLine]
+            let chars = Array(currentText)
+            let color = style.currentLineColor.color
+
+            ZStack {
+                // 当前行逐字显示
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(0..<chars.count, id: \.self) { i in
+                        let hash = abs(i * 31 + previewCurrentLine * 17 + 7)
+                        let bucket = hash % 10
+                        let sizeMultiplier: CGFloat = bucket < 3 ? (1.4 + CGFloat(hash % 5) * 0.1) : 0.9
+                        let charSize = baseFontSize * sizeMultiplier
+                        let isLarge = sizeMultiplier > 1.2
+
+                        Text(String(chars[i]))
+                            .font(.custom(fontName, size: charSize))
+                            .fontWeight(isLarge ? .bold : style.fontWeight.swiftUI)
+                            .foregroundColor(color)
+                            .shadow(color: isLarge && style.currentLineGlow ? color.opacity(0.7) : .clear,
+                                    radius: isLarge && style.currentLineGlow ? 4 : 0)
+                            .shadow(color: .black.opacity(0.5), radius: 1, x: 1, y: 1)
+                            .scaleEffect(i < previewTZCharScales.count ? previewTZCharScales[i] : 1.0)
+                            .opacity(i < previewTZCharOpacities.count ? previewTZCharOpacities[i] : 1.0)
+                            .offset(y: i < previewTZCharOffsetYs.count ? previewTZCharOffsetYs[i] : 0)
+                    }
+                }
+                .position(x: w * 0.5, y: h * 0.42)
+
+                // 下一行预告
+                let nextIdx = (previewCurrentLine + 1) % previewLines.count
+                Text(previewLines[nextIdx])
+                    .font(.custom(fontName, size: baseFontSize * 0.55))
+                    .fontWeight(style.fontWeight.swiftUI)
+                    .foregroundColor(style.otherLineColor.color)
+                    .opacity(0.2)
+                    .position(x: w * 0.5, y: h * 0.82)
+            }
+        }
+    }
+
+    private func startPreviewTangzhuoAnimation() {
+        previewTZVersion += 1
+        let version = previewTZVersion
+
+        let currentText = previewLines[previewCurrentLine]
+        let count = currentText.count
+
+        // 初始化隐藏
+        previewTZCharScales = Array(repeating: 0.0, count: count)
+        previewTZCharOpacities = Array(repeating: 0.0, count: count)
+        previewTZCharOffsetYs = Array(repeating: 20.0, count: count)
+
+        // 逐字弹入
+        let charDelay: Double = min(0.05, 1.0 / Double(max(1, count)))
+        for i in 0..<count {
+            let delay = Double(i) * charDelay
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.02) { [self] in
+                guard previewTZVersion == version else { return }
+                guard i < previewTZCharScales.count else { return }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.5, blendDuration: 0)) {
+                    previewTZCharScales[i] = 1.0
+                    previewTZCharOpacities[i] = 1.0
+                    previewTZCharOffsetYs[i] = 0
+                }
+            }
+        }
+    }
+
+    // MARK: - 多行模式的逐行预览视图（scale / wave / pulse / float3D）
     @ViewBuilder
     private func previewLineView(index: Int, text: String) -> some View {
         let isCurrent = index == previewCurrentLine
@@ -366,50 +991,13 @@ struct StyleEditorView: View {
         let style = appState.style
         let fontName = style.fontName
         let weight = style.fontWeight.swiftUI
-        let animStyle = style.animationStyle
+        let animStyle = style.effectiveLyricsAnimationStyle
         let speed = style.animationSpeed
-        let duration = 0.6 * (1.1 - speed)  // speed 越大动画越快
 
         Group {
             switch animStyle {
-            case .none:
-                // 无动画 - 直接切换颜色
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 13))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-
-            case .smooth:
-                // 平滑滚动 - 颜色渐变过渡
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 13))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-                    .animation(.easeInOut(duration: duration), value: previewCurrentLine)
-
-            case .fade:
-                // 淡入淡出
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 13))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.4 : 0.6)
-                    .animation(.easeInOut(duration: duration), value: previewCurrentLine)
-
             case .scale:
-                // 缩放高亮
+                // 缩放高亮（与实际一致：current 1.15, others 0.85, spring 动画）
                 Text(text)
                     .font(.custom(fontName, size: isCurrent ? 16 : 13))
                     .fontWeight(weight)
@@ -418,46 +1006,16 @@ struct StyleEditorView: View {
                         isPast ? style.pastLineColor.color :
                         style.otherLineColor.color
                     )
-                    .scaleEffect(isCurrent ? 1.15 : 1.0)
-                    .animation(.easeInOut(duration: duration), value: previewCurrentLine)
-
-            case .karaoke:
-                // 卡拉OK逐字 - 当前行用 overlay + mask 模拟逐字填色
-                if isCurrent {
-                    karaokeLineView(text: text, fontName: fontName, weight: weight)
-                } else {
-                    Text(text)
-                        .font(.custom(fontName, size: 13))
-                        .fontWeight(weight)
-                        .foregroundColor(
-                            isPast ? style.pastLineColor.color :
-                            style.otherLineColor.color
-                        )
-                }
-
-            case .bounce:
-                // 弹跳节拍 - 当前行弹跳上移
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 13))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-                    .offset(y: isCurrent ? -6 : 0)
-                    .scaleEffect(isCurrent ? 1.1 : 0.92)
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.35 : 0.55)
-                    .animation(
-                        .spring(response: duration * 0.5, dampingFraction: 0.4, blendDuration: 0.05),
-                        value: previewCurrentLine
-                    )
+                    .scaleEffect(isCurrent ? 1.15 : 0.85)
+                    .transition(.identity)
+                    .animation(.spring(response: speed, dampingFraction: 0.7), value: previewCurrentLine)
 
             case .wave:
-                // 波浪律动 - 行带波浪偏移
+                // 波浪律动（与实际一致：x+y offset, scale 1.05/0.9, opacity 1.0/0.3/0.5）
                 let relIdx = index - previewCurrentLine
-                let amp: CGFloat = isCurrent ? 4 : 2
-                let yOff = amp * CGFloat(sin(previewWavePhase + Double(relIdx) * 0.8))
+                let yAmp: CGFloat = isCurrent ? 8 : 4
+                let yOff = yAmp * CGFloat(sin(previewWavePhase + Double(relIdx) * 0.8))
+                let xOff = (isCurrent ? 6 : 3) * CGFloat(cos(previewWavePhase + Double(relIdx) * 0.6))
                 Text(text)
                     .font(.custom(fontName, size: isCurrent ? 16 : 13))
                     .fontWeight(weight)
@@ -466,12 +1024,14 @@ struct StyleEditorView: View {
                         isPast ? style.pastLineColor.color :
                         style.otherLineColor.color
                     )
-                    .offset(y: yOff)
-                    .scaleEffect(isCurrent ? 1.05 : 0.92)
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.35 : 0.5)
+                    .offset(x: xOff, y: yOff)
+                    .scaleEffect(isCurrent ? 1.05 : 0.9)
+                    .opacity(isCurrent ? 1.0 : (isPast ? 0.3 : 0.5))
+                    .transition(.identity)
+                    .animation(.easeInOut(duration: speed), value: previewCurrentLine)
 
             case .pulse:
-                // 脉冲呼吸 - 当前行持续缩放
+                // 脉冲呼吸（与实际一致：pulseScale / 0.88, opacity 1.0/0.3/0.5）
                 Text(text)
                     .font(.custom(fontName, size: isCurrent ? 16 : 13))
                     .fontWeight(weight)
@@ -480,162 +1040,16 @@ struct StyleEditorView: View {
                         isPast ? style.pastLineColor.color :
                         style.otherLineColor.color
                     )
-                    .scaleEffect(isCurrent ? previewPulseScale : 0.9)
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.35 : 0.5)
-                    .animation(.easeInOut(duration: duration * 0.5), value: previewCurrentLine)
-
-            case .typewriter:
-                // 打字机 - 当前行逐字显现
-                if isCurrent {
-                    let visibleText = String(text.prefix(previewTypewriterChars))
-                    let hiddenText = String(text.dropFirst(previewTypewriterChars))
-                    HStack(spacing: 0) {
-                        Text(visibleText)
-                            .font(.custom(fontName, size: 16))
-                            .fontWeight(weight)
-                            .foregroundColor(style.currentLineColor.color)
-                        Text(hiddenText)
-                            .font(.custom(fontName, size: 16))
-                            .fontWeight(weight)
-                            .foregroundColor(.clear)
-                    }
-                } else {
-                    Text(text)
-                        .font(.custom(fontName, size: 13))
-                        .fontWeight(weight)
-                        .foregroundColor(
-                            isPast ? style.pastLineColor.color :
-                            style.otherLineColor.color
-                        )
-                        .opacity(isPast ? 0.35 : 0.5)
-                }
-
-            case .slideIn:
-                // 滑入聚焦 - 当前行居中，其他行偏移
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 13))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-                    .offset(x: isCurrent ? 0 : (isPast ? -30 : 30))
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.2 : 0.4)
-                    .scaleEffect(isCurrent ? 1.05 : 0.88)
-                    .animation(
-                        .spring(response: duration * 0.6, dampingFraction: 0.65),
-                        value: previewCurrentLine
-                    )
-
-            case .charBounce:
-                // 逐字弹入 - 两阶段：整句渐现 → 逐字弹入
-                if isCurrent {
-                    let chars = Array(text)
-                    let mid = chars.count / 2
-                    let part1 = Array(chars[0..<mid])
-                    let part2 = Array(chars[mid..<chars.count])
-
-                    ZStack {
-                        // 阶段1：整句由小变大渐现
-                        if !previewCharBounceEntryDone {
-                            VStack(spacing: 3) {
-                                Text(String(part1)).font(.custom(fontName, size: 15)).fontWeight(weight)
-                                    .foregroundColor(style.currentLineColor.color)
-                                    .shadow(color: .black.opacity(0.5), radius: 2, x: 1, y: 1.5)
-                                    .offset(x: -8)
-                                Text(String(part2)).font(.custom(fontName, size: 15)).fontWeight(weight)
-                                    .foregroundColor(style.currentLineColor.color)
-                                    .shadow(color: .black.opacity(0.5), radius: 2, x: 1, y: 1.5)
-                                    .offset(x: 10)
-                            }
-                            .scaleEffect(previewCharBounceScale)
-                            .opacity(previewCharBounceOpacity)
-                            .animation(.easeOut(duration: 0.35), value: previewCharBounceScale)
-                            .animation(.easeOut(duration: 0.35), value: previewCharBounceOpacity)
-                        }
-
-                        // 阶段2：逐字弹入
-                        if previewCharBounceEntryDone {
-                            VStack(spacing: 3) {
-                                HStack(spacing: 0.3) {
-                                    ForEach(0..<part1.count, id: \.self) { ci in
-                                        let vis = ci < previewCharBounceCount
-                                        let popping = ci == previewCharBounceCount - 1
-                                        let yJitter = CGFloat(sin(Double(ci) * 1.7 + 0.5)) * 2
-                                        Text(String(part1[ci]))
-                                            .font(.custom(fontName, size: 15))
-                                            .fontWeight(weight)
-                                            .foregroundColor(style.currentLineColor.color)
-                                            .shadow(color: .black.opacity(0.7), radius: 1, x: 1, y: 1.5)
-                                            .shadow(color: .black.opacity(0.3), radius: 3, x: 1.5, y: 2.5)
-                                            .scaleEffect(vis ? (popping ? 2.0 : 1.0) : 0.01)
-                                            .opacity(vis ? 1.0 : 0)
-                                            .offset(y: popping ? -4 + yJitter : (vis ? yJitter : 6))
-                                            .animation(.spring(response: 0.22, dampingFraction: 0.42), value: previewCharBounceCount)
-                                    }
-                                }
-                                .offset(x: -8)
-                                HStack(spacing: 0.3) {
-                                    ForEach(0..<part2.count, id: \.self) { ci in
-                                        let globalCI = ci + mid
-                                        let vis = globalCI < previewCharBounceCount
-                                        let popping = globalCI == previewCharBounceCount - 1
-                                        let yJitter = CGFloat(sin(Double(globalCI) * 1.7 + 0.5)) * 2
-                                        Text(String(part2[ci]))
-                                            .font(.custom(fontName, size: 15))
-                                            .fontWeight(weight)
-                                            .foregroundColor(style.currentLineColor.color)
-                                            .shadow(color: .black.opacity(0.7), radius: 1, x: 1, y: 1.5)
-                                            .shadow(color: .black.opacity(0.3), radius: 3, x: 1.5, y: 2.5)
-                                            .scaleEffect(vis ? (popping ? 2.0 : 1.0) : 0.01)
-                                            .opacity(vis ? 1.0 : 0)
-                                            .offset(y: popping ? -4 + yJitter : (vis ? yJitter : 6))
-                                            .animation(.spring(response: 0.22, dampingFraction: 0.42), value: previewCharBounceCount)
-                                    }
-                                }
-                                .offset(x: 10)
-                            }
-                        }
-                    }
-                } else {
-                    let seed = Double(index) * 2.7
-                    let xOff: CGFloat = CGFloat(sin(seed)) * 25
-                    let yDrift: CGFloat = isPast ? CGFloat(cos(seed * 1.3)) * 8 : 0
-                    Text(text)
-                        .font(.custom(fontName, size: isPast ? 10 : 11))
-                        .fontWeight(weight)
-                        .foregroundColor(isPast ? style.pastLineColor.color : style.otherLineColor.color)
-                        .shadow(color: .black.opacity(0.3), radius: 2, x: 1, y: 1)
-                        .offset(x: xOff, y: yDrift)
-                        .scaleEffect(isPast ? 0.7 : 0.65)
-                        .opacity(isPast ? 0.2 : 0.18)
-                        .animation(.easeOut(duration: 0.5), value: previewCurrentLine)
-                }
-
-            case .scatter:
-                // 散落歌词 - 行偏移散布
-                let seed = Double(index) * 2.7
-                let xOff: CGFloat = isCurrent ? 0 : CGFloat(sin(seed)) * 40
-                let yOff: CGFloat = isCurrent ? 0 : CGFloat(cos(seed + 1.5)) * 6
-                Text(text)
-                    .font(.custom(fontName, size: isCurrent ? 16 : 12))
-                    .fontWeight(weight)
-                    .foregroundColor(
-                        isCurrent ? style.currentLineColor.color :
-                        isPast ? style.pastLineColor.color :
-                        style.otherLineColor.color
-                    )
-                    .shadow(color: .black.opacity(0.4), radius: 2, x: 1, y: 1)
-                    .offset(x: xOff, y: yOff)
-                    .scaleEffect(isCurrent ? 1.05 : 0.8)
-                    .opacity(isCurrent ? 1.0 : isPast ? 0.25 : 0.45)
-                    .animation(.spring(response: duration * 0.5, dampingFraction: 0.7), value: previewCurrentLine)
+                    .scaleEffect(isCurrent ? previewPulseScale : 0.88)
+                    .opacity(isCurrent ? 1.0 : (isPast ? 0.3 : 0.5))
+                    .transition(.identity)
+                    .animation(.easeInOut(duration: speed * 0.5), value: previewCurrentLine)
 
             case .float3D:
-                // 3D浮现 - 透视旋转
+                // 3D浮现（与实际一致：rotationX 12度, zOffset, scale 1.08/递减, opacity 递减）
                 let relIdx = index - previewCurrentLine
-                let rotX: Double = isCurrent ? 0 : Double(relIdx) * 15
+                let rotX: Double = isCurrent ? 0 : Double(relIdx) * 12
+                let zOffset: CGFloat = isCurrent ? 0 : CGFloat(abs(relIdx)) * -15  // 预览缩小偏移
                 Text(text)
                     .font(.custom(fontName, size: isCurrent ? 16 : 13))
                     .fontWeight(weight)
@@ -644,57 +1058,16 @@ struct StyleEditorView: View {
                         isPast ? style.pastLineColor.color :
                         style.otherLineColor.color
                     )
-                    .shadow(color: .black.opacity(0.4), radius: 3, x: 2, y: 2)
+                    .shadow(color: .black.opacity(0.5), radius: 3, x: 2, y: 2)
                     .rotation3DEffect(.degrees(rotX), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
-                    .scaleEffect(isCurrent ? 1.1 : max(0.7, 1.0 - CGFloat(abs(relIdx)) * 0.15))
-                    .opacity(isCurrent ? 1.0 : max(0.2, 1.0 - Double(abs(relIdx)) * 0.3))
-                    .animation(.spring(response: duration * 0.5, dampingFraction: 0.7), value: previewCurrentLine)
+                    .offset(y: zOffset)
+                    .scaleEffect(isCurrent ? 1.08 : max(0.65, 1.0 - CGFloat(abs(relIdx)) * 0.15))
+                    .opacity(isCurrent ? 1.0 : max(0.15, 1.0 - Double(abs(relIdx)) * 0.3))
+                    .transition(.identity)
+                    .animation(.spring(response: speed * 0.5, dampingFraction: 0.7), value: previewCurrentLine)
 
-            case .randomSize:
-                // 随机大小律动 - 每字不同大小，1-2个字特别大
-                if isCurrent {
-                    let chars = Array(text)
-                    let bigIdx1 = abs(Int(sin(Double(previewCurrentLine) * 3.7 + 1.2) * Double(chars.count))) % max(1, chars.count)
-                    let bigIdx2 = abs(Int(cos(Double(previewCurrentLine) * 2.3 + 0.8) * Double(chars.count))) % max(1, chars.count)
-                    let hasTwoBig = chars.count > 3
-
-                    HStack(alignment: .lastTextBaseline, spacing: 0.5) {
-                        ForEach(0..<chars.count, id: \.self) { ci in
-                            let isBig = ci == bigIdx1 || (hasTwoBig && ci == bigIdx2)
-                            let ratio: CGFloat = isBig
-                                ? 1.6 + CGFloat(abs(sin(Double(ci) * 2.9))) * 0.3
-                                : 0.8 + CGFloat(abs(sin(Double(ci) * 1.7 + 0.5))) * 0.25
-                            Text(String(chars[ci]))
-                                .font(.custom(fontName, size: 14 * ratio))
-                                .fontWeight(isBig ? .heavy : weight)
-                                .foregroundColor(style.currentLineColor.color)
-                                .shadow(color: .black.opacity(0.6), radius: 1, x: 1, y: 1.5)
-                        }
-                    }
-                    .scaleEffect(previewRandomSizeScale)
-                    .opacity(previewRandomSizeOpacity)
-                    .blur(radius: previewRandomSizeBlur)
-                    .animation(.easeOut(duration: 0.45), value: previewRandomSizeScale)
-                    .animation(.easeOut(duration: 0.45), value: previewRandomSizeOpacity)
-                    .animation(.easeOut(duration: 0.45), value: previewRandomSizeBlur)
-                } else if isPast && previewRandomSizeExitActive && index == previewRandomSizePrevLine {
-                    // 退场行：颜色渐浅+滑出
-                    Text(text)
-                        .font(.custom(fontName, size: 12))
-                        .fontWeight(weight)
-                        .foregroundColor(style.pastLineColor.color)
-                        .opacity(previewRandomSizeExitOpacity)
-                        .offset(y: previewRandomSizeExitOffset)
-                        .animation(.easeIn(duration: 0.6), value: previewRandomSizeExitOpacity)
-                        .animation(.easeIn(duration: 0.6), value: previewRandomSizeExitOffset)
-                } else {
-                    Text(text)
-                        .font(.custom(fontName, size: isPast ? 10 : 11))
-                        .fontWeight(weight)
-                        .foregroundColor(isPast ? style.pastLineColor.color : style.otherLineColor.color)
-                        .opacity(isPast ? 0.2 : 0.3)
-                        .animation(.easeOut(duration: 0.4), value: previewCurrentLine)
-                }
+            default:
+                EmptyView()
             }
         }
         .shadow(
@@ -737,7 +1110,7 @@ struct StyleEditorView: View {
     // MARK: - 预览计时器
     private func startPreviewTimer() {
         stopPreviewTimer()
-        let animStyle = appState.style.animationStyle
+        let animStyle = appState.style.effectiveLyricsAnimationStyle
         let speed = Double(appState.style.animationSpeed)
         let interval: TimeInterval = max(1.2, 2.5 * (1.1 - speed))
 
@@ -762,20 +1135,29 @@ struct StyleEditorView: View {
         if animStyle == .pulse {
             startPreviewPulseAnimation(speed: speed)
         }
+
+        // 随机大小：启动呼吸动画
+        if animStyle == .randomSize {
+            startPreviewRandomSizeBreathe()
+        }
     }
 
     private func handleLineChangeForAnimation(animStyle: LyricsStyle.AnimationStyleType, interval: TimeInterval, speed: Double) {
         switch animStyle {
         case .karaoke:
             startKaraokeAnimation(duration: interval * 0.85)
-        case .typewriter:
-            startPreviewTypewriterAnimation(speed: speed)
         case .pulse:
             startPreviewPulseAnimation(speed: speed)
-        case .charBounce:
-            startPreviewCharBounceAnimation(speed: speed)
         case .randomSize:
             startPreviewRandomSizeAnimation()
+        case .kineticGold:
+            startPreviewKineticGoldAnimation()
+        case .neonPulse:
+            startPreviewNeonPulseAnimation()
+        case .kineticTypo:
+            startPreviewKineticTypoAnimation()
+        case .tangzhuo, .starrySky:
+            startPreviewTangzhuoAnimation()
         default:
             break
         }
@@ -788,26 +1170,30 @@ struct StyleEditorView: View {
         karaokeTimer = nil
         previewWaveTimer?.invalidate()
         previewWaveTimer = nil
-        previewTypewriterTimer?.invalidate()
-        previewTypewriterTimer = nil
-        previewCharBounceTimer?.invalidate()
-        previewCharBounceTimer = nil
     }
 
     private func restartPreviewTimer() {
         stopPreviewTimer()
         previewPulseScale = 1.0
         previewWavePhase = 0
-        previewTypewriterChars = 0
-        previewCharBounceCount = 0
-        previewCharBounceEntryDone = false
-        previewCharBounceScale = 1.0
-        previewCharBounceOpacity = 1.0
+        previewRandomSizeVersion += 1  // 使旧闭包失效
         previewRandomSizeScale = 1.0
         previewRandomSizeOpacity = 1.0
         previewRandomSizeBlur = 0
         previewRandomSizeEntryDone = true
         previewRandomSizeExitActive = false
+        previewRandomSizeBreathe = false
+        previewKTVersion += 1
+        previewKTScale = 1.0
+        previewKTOpacity = 1.0
+        previewKTOffsetX = 0
+        previewKTOffsetY = 0
+        previewKTBlur = 0
+        previewKTRotation = 0
+        previewTZVersion += 1
+        previewTZCharScales = []
+        previewTZCharOpacities = []
+        previewTZCharOffsetYs = []
         startPreviewTimer()
     }
 
@@ -829,105 +1215,81 @@ struct StyleEditorView: View {
     }
 
     private func startPreviewWaveAnimation(speed: Double) {
+        // 与实际一致：用 withAnimation(.linear).repeatForever 驱动波浪
         previewWaveTimer?.invalidate()
+        previewWaveTimer = nil
         previewWavePhase = 0
-        let waveInterval: TimeInterval = 0.05  // 20fps
-        let phaseStep = 0.12 * (0.5 + speed)  // speed 越大波浪越快
-        previewWaveTimer = Timer.scheduledTimer(withTimeInterval: waveInterval, repeats: true) { _ in
-            DispatchQueue.main.async {
-                previewWavePhase += phaseStep
-                if previewWavePhase > .pi * 20 { previewWavePhase = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            withAnimation(.linear(duration: max(0.8, 2.0 * (1.1 - speed))).repeatForever(autoreverses: false)) {
+                previewWavePhase = .pi * 2
             }
         }
     }
 
     private func startPreviewPulseAnimation(speed: Double) {
-        let duration = max(0.3, 0.6 * (1.1 - speed))
+        // 与实际一致：先重置打断之前的 repeatForever，再启动
+        let duration = max(0.4, 0.8 * (1.1 - speed))
         previewPulseScale = 1.0
-        withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: true)) {
-            previewPulseScale = 1.12
-        }
-    }
-
-    private func startPreviewTypewriterAnimation(speed: Double) {
-        previewTypewriterTimer?.invalidate()
-        previewTypewriterChars = 0
-        let currentText = previewLines[previewCurrentLine]
-        let totalChars = currentText.count
-        guard totalChars > 0 else { return }
-        let charInterval = max(0.03, 0.1 * (1.1 - speed))
-        previewTypewriterTimer = Timer.scheduledTimer(withTimeInterval: charInterval, repeats: true) { timer in
-            DispatchQueue.main.async {
-                previewTypewriterChars += 1
-                if previewTypewriterChars >= totalChars {
-                    timer.invalidate()
-                }
-            }
-        }
-    }
-
-    private func startPreviewCharBounceAnimation(speed: Double) {
-        previewCharBounceTimer?.invalidate()
-        previewCharBounceCount = 0
-
-        // === 阶段1：整句由小变大渐现 ===
-        previewCharBounceEntryDone = false
-        previewCharBounceScale = 0.3
-        previewCharBounceOpacity = 0
-
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-            previewCharBounceScale = 1.0
-            previewCharBounceOpacity = 1.0
-        }
-
-        // === 阶段2：渐现完成后启动逐字弹入 ===
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            previewCharBounceEntryDone = true
-
-            let currentText = previewLines[previewCurrentLine]
-            let totalChars = currentText.count
-            guard totalChars > 0 else { return }
-            let charInterval = max(0.04, 0.12 * (1.1 - speed))
-            previewCharBounceTimer = Timer.scheduledTimer(withTimeInterval: charInterval, repeats: true) { timer in
-                DispatchQueue.main.async {
-                    previewCharBounceCount += 1
-                    if previewCharBounceCount >= totalChars {
-                        timer.invalidate()
-                    }
-                }
+            withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: true)) {
+                previewPulseScale = 1.12
             }
         }
     }
 
     private func startPreviewRandomSizeAnimation() {
-        // 退场：记录上一行
+        // 版本号递增（与实际一致，防止闭包冲突）
+        previewRandomSizeVersion += 1
+        let version = previewRandomSizeVersion
+        let entryDur: Double = 0.5
+        let exitDur: Double = 0.5
+
+        // === 退场：记录上一行 ===
         let prevLine = (previewCurrentLine - 1 + previewLines.count) % previewLines.count
         previewRandomSizePrevLine = prevLine
         previewRandomSizeExitOpacity = 1.0
         previewRandomSizeExitOffset = 0
         previewRandomSizeExitActive = true
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            previewRandomSizeExitOpacity = 0
-            previewRandomSizeExitOffset = prevLine % 2 == 0 ? 20 : -20
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [self] in
+            guard previewRandomSizeVersion == version else { return }
+            withAnimation(.easeIn(duration: exitDur)) {
+                previewRandomSizeExitOpacity = 0
+                previewRandomSizeExitOffset = prevLine % 2 == 0 ? 60 : -60  // 与实际一致的大偏移
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + exitDur + 0.1) { [self] in
+            guard previewRandomSizeVersion == version else { return }
             previewRandomSizeExitActive = false
         }
 
-        // 进场：由小变大+模糊变清晰
+        // === 进场：由小变大+模糊变清晰（与实际一致）===
         previewRandomSizeEntryDone = false
         previewRandomSizeScale = 0.3
         previewRandomSizeOpacity = 0
-        previewRandomSizeBlur = 6
+        previewRandomSizeBlur = 12  // 与实际一致的模糊值
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-            previewRandomSizeScale = 1.0
-            previewRandomSizeOpacity = 1.0
-            previewRandomSizeBlur = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [self] in
+            guard previewRandomSizeVersion == version else { return }
+            withAnimation(.easeOut(duration: entryDur)) {
+                previewRandomSizeScale = 1.0
+                previewRandomSizeOpacity = 1.0
+                previewRandomSizeBlur = 0
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + entryDur + 0.05) { [self] in
+            guard previewRandomSizeVersion == version else { return }
             previewRandomSizeEntryDone = true
+        }
+    }
+
+    private func startPreviewRandomSizeBreathe() {
+        // 与实际一致：呼吸动画
+        previewRandomSizeBreathe = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                previewRandomSizeBreathe = true
+            }
         }
     }
 
@@ -1027,7 +1389,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.4, g: 0.4, b: 0.6, a: 0.2),
             backgroundColor: CodableColor(r: 0.05, g: 0.02, b: 0.15),
             backgroundOpacity: 1.0,
-            animationStyle: .bounce, alignment: .center
+            animationStyle: .scale, alignment: .center
         )
     )
 
@@ -1040,7 +1402,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.7, g: 0.7, b: 0.7, a: 0.3),
             backgroundColor: CodableColor(r: 0.95, g: 0.95, b: 0.95),
             backgroundOpacity: 1.0,
-            animationStyle: .fade, alignment: .center
+            animationStyle: .scale, alignment: .center
         )
     )
 
@@ -1053,7 +1415,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.3, g: 0.1, b: 0.3, a: 0.3),
             backgroundColor: CodableColor(r: 0.05, g: 0, b: 0.1),
             backgroundOpacity: 1.0,
-            animationStyle: .smooth, alignment: .center
+            animationStyle: .scale, alignment: .center
         )
     )
 
@@ -1067,7 +1429,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.7, g: 0.55, b: 0.55, a: 0.25),
             backgroundColor: CodableColor(r: 0.15, g: 0.05, b: 0.08),
             backgroundOpacity: 1.0,
-            animationStyle: .fade, alignment: .center
+            animationStyle: .scale, alignment: .center
         )
     )
 
@@ -1123,7 +1485,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.3, g: 0.4, b: 0.55, a: 0.2),
             backgroundColor: CodableColor(r: 0.02, g: 0.05, b: 0.12),
             backgroundOpacity: 1.0,
-            animationStyle: .slideIn, alignment: .center
+            animationStyle: .wave, alignment: .center
         )
     )
 
@@ -1137,7 +1499,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.5, g: 0.4, b: 0.25, a: 0.2),
             backgroundColor: CodableColor(r: 0.1, g: 0.06, b: 0.02),
             backgroundOpacity: 1.0,
-            animationStyle: .typewriter, alignment: .center
+            animationStyle: .pulse, alignment: .center
         )
     )
 
@@ -1151,7 +1513,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.5, g: 0.6, b: 0.7, a: 0.25),
             backgroundColor: CodableColor(r: 0.04, g: 0.08, b: 0.18),
             backgroundOpacity: 1.0,
-            animationStyle: .charBounce, alignment: .center
+            animationStyle: .float3D, alignment: .center
         )
     )
 
@@ -1165,7 +1527,7 @@ struct StyleEditorView: View {
             pastLineColor: CodableColor(r: 0.5, g: 0.45, b: 0.4, a: 0.2),
             backgroundColor: CodableColor(r: 0.06, g: 0.04, b: 0.1),
             backgroundOpacity: 1.0,
-            animationStyle: .scatter, alignment: .center
+            animationStyle: .randomSize, alignment: .center
         )
     )
 
@@ -1197,13 +1559,27 @@ struct StyleEditorView: View {
         )
     )
 
+    // 动力学排版 - 多行散布弹入，AE Kinetic Typography 风格
+    static let kineticTypoTheme = ThemeInfo(
+        name: "动力学排版",
+        style: ThemeStyle(
+            currentLineColor: CodableColor(r: 1, g: 1, b: 1),
+            currentLineGlow: true,
+            otherLineColor: CodableColor(r: 0.6, g: 0.6, b: 0.7, a: 0.4),
+            pastLineColor: CodableColor(r: 0.55, g: 0.55, b: 0.65, a: 0.5),
+            backgroundColor: CodableColor(r: 0.03, g: 0.02, b: 0.06),
+            backgroundOpacity: 1.0,
+            animationStyle: .kineticTypo, alignment: .center
+        )
+    )
+
     // 全部主题集合
     static let allThemes: [ThemeInfo] = [
         ktvTheme, concertTheme, minimalTheme, neonTheme,
         weddingTheme, retroHKTheme, natureTheme,
         rockTheme, oceanTheme, barTheme,
         sunsetBeachTheme, mvScatterTheme, stage3DTheme,
-        randomSizeTheme
+        randomSizeTheme, kineticTypoTheme
     ]
 
     // MARK: - 应用主题（一次性赋值，避免多次触发 didSet 导致卡顿）
@@ -1217,6 +1593,7 @@ struct StyleEditorView: View {
         newStyle.pastLineColor = t.pastLineColor
         newStyle.backgroundColor = t.backgroundColor
         newStyle.backgroundOpacity = t.backgroundOpacity
+        newStyle.backgroundMode = .solidColor
         newStyle.animationStyle = t.animationStyle
         newStyle.alignment = t.alignment
         appState.style = newStyle  // 只触发一次 didSet → saveStyle()
@@ -1253,6 +1630,7 @@ struct StyleEditorView: View {
 
     // MARK: - 预设
     private func applyPresetBG(r: Double, g: Double, b: Double) {
+        appState.style.backgroundMode = .solidColor
         appState.style.backgroundColor = CodableColor(r: r, g: g, b: b)
         appState.style.backgroundOpacity = 1.0
     }
@@ -1262,13 +1640,13 @@ struct StyleEditorView: View {
 // MARK: - Sheet 包装器（二级页面）
 struct StyleEditorSheet: View {
     @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.presentationMode) private var presentationMode
 
     var body: some View {
         VStack(spacing: 0) {
             // 顶部标题栏
             HStack {
-                Button(action: { dismiss() }) {
+                Button(action: { presentationMode.wrappedValue.dismiss() }) {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                         Text("返回")
@@ -1290,7 +1668,7 @@ struct StyleEditorSheet: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial)
+            .background(Color.black.opacity(0.05))
 
             Divider()
 

@@ -7,13 +7,13 @@ import UniformTypeIdentifiers
 
 struct StandbyImageSheet: View {
     @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.presentationMode) private var presentationMode
 
     var body: some View {
         VStack(spacing: 0) {
             // 顶部标题栏
             HStack {
-                Button(action: { dismiss() }) {
+                Button(action: { presentationMode.wrappedValue.dismiss() }) {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                         Text("返回")
@@ -28,15 +28,23 @@ struct StandbyImageSheet: View {
 
                 Spacer()
 
+                if !appState.hasIdleGroup {
+                    Button(action: { appState.addIdleGroup() }) {
+                        Label("空闲时段", systemImage: "moon.zzz")
+                            .font(.caption)
+                    }
+                    .compatibleBorderedStyle()
+                }
+
                 Button(action: { appState.addStandbyGroup() }) {
                     Label("添加分组", systemImage: "plus.rectangle.on.folder")
                         .font(.caption)
                 }
-                .buttonStyle(.bordered)
+                .compatibleBorderedStyle()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial)
+            .background(Color.black.opacity(0.05))
 
             Divider()
 
@@ -45,7 +53,7 @@ struct StandbyImageSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
 
                     // MARK: - 全局设置
-                    GroupBox("全局设置") {
+                    GroupBox(label: Text("全局设置")) {
                         VStack(alignment: .leading, spacing: 12) {
                             // 暂停延迟
                             HStack(spacing: 6) {
@@ -59,7 +67,7 @@ struct StandbyImageSheet: View {
                                     }
                                 ), in: 0...60, step: 1)
                                 Text(appState.standbyDelay == 0 ? "立即" : "\(Int(appState.standbyDelay))秒")
-                                    .monospacedDigit()
+                                    .font(.system(.body, design: .monospaced))
                                     .frame(width: 40)
                             }
 
@@ -79,7 +87,7 @@ struct StandbyImageSheet: View {
                                         .font(.callout.weight(.medium))
                                     Text("(\(group.timeRangeString))")
                                         .font(.caption)
-                                        .foregroundColor(.purple)
+                                        .foregroundColor(group.isIdle ? .orange : .purple)
                                 }
                             } else {
                                 HStack(spacing: 6) {
@@ -96,7 +104,7 @@ struct StandbyImageSheet: View {
 
                     // MARK: - 分组列表
                     if appState.standbyGroups.isEmpty {
-                        GroupBox("图片分组") {
+                        GroupBox(label: Text("图片分组")) {
                             HStack {
                                 Spacer()
                                 VStack(spacing: 8) {
@@ -163,13 +171,26 @@ struct StandbyImageSheet: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.secondary.opacity(0.15)))
 
-                    // 时间范围
-                    Text(group.timeRangeString)
-                        .font(.caption.monospacedDigit())
-                        .foregroundColor(.purple)
+                    // 时间范围 / 空闲标识
+                    if group.isIdle {
+                        HStack(spacing: 3) {
+                            Image(systemName: "moon.zzz")
+                                .font(.caption2)
+                            Text("空闲时段")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.orange)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.purple.opacity(0.1)))
+                        .background(Capsule().fill(Color.orange.opacity(0.12)))
+                    } else {
+                        Text(group.timeRangeString)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.purple)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.purple.opacity(0.1)))
+                    }
 
                     // 活跃标识
                     if isActive {
@@ -212,7 +233,20 @@ struct StandbyImageSheet: View {
                         .textFieldStyle(.roundedBorder)
                     }
 
-                    // 时间段设置
+                    // 时间段设置（空闲时段分组不显示时间选择）
+                    if group.isIdle {
+                        HStack(spacing: 8) {
+                            Text("时段:")
+                                .frame(width: 60, alignment: .trailing)
+                            HStack(spacing: 4) {
+                                Image(systemName: "moon.zzz")
+                                    .foregroundColor(.orange)
+                                Text("空闲时段 — 当没有其他时段匹配时自动播放")
+                                    .foregroundColor(.orange)
+                            }
+                            .font(.callout)
+                        }
+                    } else {
                     HStack(spacing: 8) {
                         Text("时段:")
                             .frame(width: 60, alignment: .trailing)
@@ -268,6 +302,7 @@ struct StandbyImageSheet: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.leading, 68)
+                    } // end else (非空闲分组)
 
                     // 轮播间隔
                     if group.imagePaths.count > 1 {
@@ -279,7 +314,7 @@ struct StandbyImageSheet: View {
                                 set: { appState.updateGroupInterval(groupId: group.id, interval: $0) }
                             ), in: 2...30, step: 1)
                             Text("\(Int(group.slideInterval))秒")
-                                .monospacedDigit()
+                                .font(.system(.body, design: .monospaced))
                                 .frame(width: 35)
                         }
                     }
@@ -340,7 +375,7 @@ struct StandbyImageSheet: View {
                         Button(action: { pickImagesForGroup(groupId: group.id) }) {
                             Label("添加图片", systemImage: "plus.rectangle.on.rectangle")
                         }
-                        .buttonStyle(.bordered)
+                        .compatibleBorderedStyle()
 
                         Spacer()
 

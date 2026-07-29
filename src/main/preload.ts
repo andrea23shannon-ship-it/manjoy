@@ -21,7 +21,15 @@ const IPC = {
   IMPORT_FONT: 'import-font',
   GET_FONTS: 'get-fonts',
   REMOVE_FONT: 'remove-font',
+  STYLE_UPDATED: 'style-updated',
+  SET_PAIR_CODE: 'set-pair-code',
 };
+
+function subscribe(channel: string, callback: (...args: any[]) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, ...args: any[]) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // 服务器控制
@@ -29,6 +37,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   stopServer: () => ipcRenderer.invoke(IPC.STOP_SERVER),
   getServerStatus: () => ipcRenderer.invoke('get-server-status'),
   getNetworkInfo: () => ipcRenderer.invoke('get-network-info'),
+  setPairCode: (pairCode: string) => ipcRenderer.invoke(IPC.SET_PAIR_CODE, pairCode),
 
   // 投影控制
   startProjection: (screenIndex: number) => ipcRenderer.invoke(IPC.START_PROJECTION, screenIndex),
@@ -55,11 +64,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // 事件监听（主进程→渲染进程）
   onPeerMessage: (callback: (message: any) => void) =>
-    ipcRenderer.on(IPC.PEER_MESSAGE, (_event, message) => callback(message)),
+    subscribe(IPC.PEER_MESSAGE, callback),
 
   onConnectionChanged: (callback: (connected: boolean, deviceName: string) => void) =>
-    ipcRenderer.on(IPC.CONNECTION_CHANGED, (_event, data) => callback(data.connected, data.deviceName || '')),
+    subscribe(IPC.CONNECTION_CHANGED, (data) => callback(data.connected, data.deviceName || '')),
 
   onScreensUpdated: (callback: (screens: any[]) => void) =>
-    ipcRenderer.on(IPC.SCREENS_UPDATED, (_event, screens) => callback(screens)),
+    subscribe(IPC.SCREENS_UPDATED, callback),
+
+  onStyleUpdated: (callback: (style: any) => void) =>
+    subscribe(IPC.STYLE_UPDATED, callback),
 });

@@ -14,6 +14,7 @@ import {
   defaultStyle,
   PlaybackAction,
 } from '../../shared/types';
+import { getNearestLineIndex } from './LyricsModels';
 
 // ===== 状态类型 =====
 export interface AppStateType {
@@ -105,6 +106,7 @@ function appStateReducer(state: AppStateType, action: AppAction): AppStateType {
       return {
         ...state,
         currentTime: action.payload.currentTime,
+        currentLineIndex: getNearestLineIndex(state.lyrics, action.payload.currentTime),
         isPlaying: action.payload.isPlaying,
         lineProgress: action.payload.lineProgress,
       };
@@ -259,20 +261,20 @@ export function handlePeerMessage(
 }
 
 // ===== 设置 IPC 监听 =====
-export function setupIPCListeners(dispatch: React.Dispatch<AppAction>): void {
+export function setupIPCListeners(dispatch: React.Dispatch<AppAction>): () => void {
   const api = (window as any).electronAPI;
   if (!api) {
     console.warn('electronAPI 不可用');
-    return;
+    return () => {};
   }
 
   // 监听手机消息
-  api.onPeerMessage((message: any) => {
+  const unsubscribePeer = api.onPeerMessage((message: any) => {
     handlePeerMessage(dispatch, message);
   });
 
   // 监听连接状态
-  api.onConnectionChanged((connected: boolean, deviceName: string) => {
+  const unsubscribeConnection = api.onConnectionChanged((connected: boolean, deviceName: string) => {
     dispatch({
       type: 'SET_CONNECTION',
       payload: { connected, deviceName },
@@ -284,7 +286,13 @@ export function setupIPCListeners(dispatch: React.Dispatch<AppAction>): void {
   });
 
   // 监听屏幕变化
-  api.onScreensUpdated((screens: ScreenInfo[]) => {
+  const unsubscribeScreens = api.onScreensUpdated((screens: ScreenInfo[]) => {
     dispatch({ type: 'SET_SCREENS', payload: screens });
   });
+
+  return () => {
+    unsubscribePeer();
+    unsubscribeConnection();
+    unsubscribeScreens();
+  };
 }

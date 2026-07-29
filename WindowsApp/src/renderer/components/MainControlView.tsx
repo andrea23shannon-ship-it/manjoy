@@ -258,7 +258,9 @@ export default function MainControlView() {
   const [showStyleEditor, setShowStyleEditor] = useState(false);
   const [showStandbyManager, setShowStandbyManager] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [networkInfo, setNetworkInfo] = useState<{ localIPs: string[]; port: number; bonjourActive: boolean } | null>(null);
+  const [networkInfo, setNetworkInfo] = useState<{ localIPs: string[]; port: number; bonjourActive: boolean; pairCode: string } | null>(null);
+  const [pairCodeInput, setPairCodeInput] = useState('');
+  const [pairCodeStatus, setPairCodeStatus] = useState('');
 
   // Load network info on mount
   useEffect(() => {
@@ -266,9 +268,21 @@ export default function MainControlView() {
     if (api?.getNetworkInfo) {
       api.getNetworkInfo().then((info: any) => {
         setNetworkInfo(info);
+        setPairCodeInput(info.pairCode || '');
       });
     }
   }, []);
+
+  const handleSavePairCode = useCallback(async () => {
+    const result = await window.electronAPI.setPairCode(pairCodeInput);
+    if (result.success && result.pairCode) {
+      setNetworkInfo((current) => current ? { ...current, pairCode: result.pairCode! } : current);
+      setPairCodeInput(result.pairCode);
+      setPairCodeStatus('已保存');
+    } else {
+      setPairCodeStatus(result.error || '保存失败');
+    }
+  }, [pairCodeInput]);
 
   const handleStartServer = useCallback(async () => {
     if (window.electronAPI?.startServer) {
@@ -357,6 +371,20 @@ export default function MainControlView() {
               </div>
               <div style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>
                 Bonjour: {networkInfo.bonjourActive ? '已广播' : '未启动'}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
+                <span style={{ fontSize: '12px', color: '#388e3c' }}>配对码</span>
+                <input
+                  value={pairCodeInput}
+                  onChange={(event) => setPairCodeInput(event.target.value.replace(/\D/g, '').slice(0, 12))}
+                  inputMode="numeric"
+                  aria-label="配对码"
+                  style={{ width: '88px', padding: '4px 6px', border: '1px solid #a5d6a7', borderRadius: '4px' }}
+                />
+                <button type="button" onClick={handleSavePairCode} style={{ ...styles.button, padding: '4px 8px', fontSize: '12px' }}>
+                  保存
+                </button>
+                {pairCodeStatus && <span style={{ fontSize: '11px', color: pairCodeStatus === '已保存' ? '#388e3c' : '#c62828' }}>{pairCodeStatus}</span>}
               </div>
             </div>
           </div>

@@ -28,7 +28,7 @@ export enum PeerMessageType {
 // 消息协议（与 Swift PeerMessage 对应）
 export interface PeerMessage {
   type: PeerMessageType;
-  payload: string; // Base64编码的JSON（Swift端是Data）
+  payload: unknown; // 主进程解码后的 JSON 负载
 }
 
 // 各消息负载

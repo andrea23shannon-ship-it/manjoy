@@ -5,7 +5,7 @@ import {
 } from '../../shared/types';
 
 // ===== PEER MESSAGE DECODING =====
-export function decodePeerMessage(raw: any): PeerMessage {
+export function decodePeerMessage(raw: unknown): PeerMessage | null {
   // If it's already a PeerMessage object, return it
   if (raw && typeof raw === 'object' && 'type' in raw) {
     return raw as PeerMessage;
@@ -13,23 +13,22 @@ export function decodePeerMessage(raw: any): PeerMessage {
 
   // If it has a payload string that needs base64 decoding
   if (raw && typeof raw === 'object' && 'payloadBase64' in raw) {
+    const record = raw as Record<string, unknown>;
+    if (typeof record.payloadBase64 !== 'string' || typeof record.type !== 'string') return null;
     try {
-      const decoded = atob(raw.payloadBase64);
+      const decoded = atob(record.payloadBase64);
       const payload = JSON.parse(decoded);
       return {
-        type: raw.type,
+        type: record.type as PeerMessage['type'],
         payload,
       };
     } catch (error) {
       console.error('Failed to decode peer message:', error);
-      return {
-        type: 'error',
-        payload: { error: 'Failed to decode message' },
-      };
+      return null;
     }
   }
 
-  return raw as PeerMessage;
+  return null;
 }
 
 // ===== TIME FORMATTING =====
@@ -156,8 +155,8 @@ export function calculateLineProgress(
 
 // ===== NEAREST LINE FINDER =====
 export function getNearestLineIndex(lyrics: LyricLine[], currentTime: number): number {
-  if (lyrics.length === 0) {
-    return 0;
+  if (lyrics.length === 0 || currentTime < lyrics[0].time) {
+    return -1;
   }
 
   // Binary search for the line that matches current time

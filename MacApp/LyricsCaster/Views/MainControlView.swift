@@ -3,6 +3,46 @@
 // 左侧：连接状态+歌词预览  右侧：样式编辑器
 
 import SwiftUI
+import CoreAudio
+
+// MARK: - macOS 11 兼容性扩展
+struct CompatibleProminentButtonStyle: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 12.0, *) {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.plain)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor))
+                .foregroundColor(.white)
+        }
+    }
+}
+
+struct CompatibleBorderedButtonStyle: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 12.0, *) {
+            content.buttonStyle(.bordered)
+        } else {
+            content.buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.5)))
+        }
+    }
+}
+
+extension View {
+    func compatibleButtonStyle() -> some View {
+        modifier(CompatibleProminentButtonStyle())
+    }
+    func compatibleBorderedStyle() -> some View {
+        modifier(CompatibleBorderedButtonStyle())
+    }
+}
 
 struct MainControlView: View {
     @EnvironmentObject var appState: AppState
@@ -63,6 +103,8 @@ struct MainControlView: View {
                 SettingsSheet()
                     .environmentObject(apiConfigManager)
                     .environmentObject(server)
+                    .environmentObject(appState)
+                    .environmentObject(screenManager)
             }
     }
 
@@ -72,17 +114,17 @@ struct MainControlView: View {
         if screenManager.hasExternalScreen {
             // 有外接屏幕
             if screenManager.isProjecting {
-                Button(action: { screenManager.closeProjection() }) {
+                Button(action: { screenManager.stopProjectionManually() }) {
                     Label("停止投影", systemImage: "rectangle.on.rectangle.slash")
                 }
                 .help("停止在投影仪上显示歌词")
-                .tint(.red)
+                .accentColor(.red)
             } else {
                 Button(action: { screenManager.startProjection(appState: appState) }) {
                     Label("开始投影", systemImage: "rectangle.on.rectangle")
                 }
                 .help("在投影仪上全屏显示歌词")
-                .tint(.blue)
+                .accentColor(.blue)
             }
         } else {
             // 无外接屏幕
@@ -125,7 +167,7 @@ struct MainControlView: View {
                         .foregroundColor(.secondary)
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.ultraThinMaterial))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.05)))
             }
             .buttonStyle(.plain)
             .padding(.horizontal)
@@ -158,11 +200,16 @@ struct MainControlView: View {
                         .foregroundColor(.secondary)
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.ultraThinMaterial))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.05)))
             }
             .buttonStyle(.plain)
             .padding(.horizontal)
             .padding(.bottom, 8)
+
+            // AI语音校准面板
+            aiCalibrationCard
+                .padding(.horizontal)
+                .padding(.bottom, 8)
 
             Divider()
 
@@ -170,6 +217,7 @@ struct MainControlView: View {
             Picker("", selection: $selectedTab) {
                 Text("投影预览").tag(0)
                 Text("歌词列表").tag(1)
+                Text("AI调试").tag(3)
                 Text("日志").tag(2)
             }
             .pickerStyle(.segmented)
@@ -181,6 +229,8 @@ struct MainControlView: View {
                 projectionPreviewPanel
             } else if selectedTab == 1 {
                 lyricsListPanel
+            } else if selectedTab == 3 {
+                aiDebugPanel
             } else {
                 logPanel
             }
@@ -216,8 +266,8 @@ struct MainControlView: View {
                         server.startAdvertising()
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(server.isAdvertising ? .red : .blue)
+                .compatibleButtonStyle()
+                .accentColor(server.isAdvertising ? .red : .blue)
             }
 
             // 播放状态
@@ -226,10 +276,10 @@ struct MainControlView: View {
                     Image(systemName: appState.isPlaying ? "play.fill" : "pause.fill")
                         .foregroundColor(appState.isPlaying ? .green : .yellow)
                     Text(formatTime(appState.currentTime))
-                        .font(.caption.monospacedDigit())
+                        .font(.system(.caption, design: .monospaced))
                     if let duration = appState.currentSong?.duration {
                         Text("/ \(formatTime(duration))")
-                            .font(.caption.monospacedDigit())
+                            .font(.system(.caption, design: .monospaced))
                             .foregroundColor(.secondary)
                     }
                     Spacer()
@@ -240,7 +290,7 @@ struct MainControlView: View {
             }
         }
         .padding()
-        .background(RoundedRectangle(cornerRadius: 12).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
     // MARK: - 投影仪状态卡片
@@ -291,8 +341,8 @@ struct MainControlView: View {
                             Text(screenManager.isProjecting ? "停止投影" : "开始投影")
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(screenManager.isProjecting ? .red : .green)
+                    .compatibleButtonStyle()
+                    .accentColor(screenManager.isProjecting ? .red : .green)
                 }
             }
 
@@ -309,7 +359,7 @@ struct MainControlView: View {
             }
         }
         .padding()
-        .background(RoundedRectangle(cornerRadius: 12).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
     // MARK: - 投影预览（与投影仪画面完全同步）
@@ -328,7 +378,7 @@ struct MainControlView: View {
 
                 if let screen = screenManager.targetScreen {
                     Text("\(Int(screen.frame.width))x\(Int(screen.frame.height))")
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
 
@@ -402,7 +452,7 @@ struct MainControlView: View {
                         .frame(width: 16, alignment: .trailing)
                     Slider(value: $screenManager.previewWidthAdjust, in: -400...400, step: 5)
                     Text("\(Int(screenManager.targetScreen?.frame.width ?? 1280) + Int(screenManager.previewWidthAdjust))")
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundColor(.secondary)
                         .frame(width: 40, alignment: .trailing)
                 }
@@ -414,7 +464,7 @@ struct MainControlView: View {
                         .frame(width: 16, alignment: .trailing)
                     Slider(value: $screenManager.previewHeightAdjust, in: -400...400, step: 5)
                     Text("\(Int(screenManager.targetScreen?.frame.height ?? 720) + Int(screenManager.previewHeightAdjust))")
-                        .font(.caption2.monospacedDigit())
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundColor(.secondary)
                         .frame(width: 40, alignment: .trailing)
                 }
@@ -453,7 +503,7 @@ struct MainControlView: View {
                         ForEach(Array(appState.lyrics.enumerated()), id: \.element.id) { index, line in
                             HStack(spacing: 8) {
                                 Text(formatTime(line.time))
-                                    .font(.caption2.monospacedDigit())
+                                    .font(.system(.caption2, design: .monospaced))
                                     .foregroundColor(.secondary)
                                     .frame(width: 45)
 
@@ -498,7 +548,7 @@ struct MainControlView: View {
                     ForEach(appState.logs) { log in
                         HStack(alignment: .top, spacing: 8) {
                             Text(log.timeString)
-                                .font(.caption2.monospacedDigit())
+                                .font(.system(.caption2, design: .monospaced))
                                 .foregroundColor(.secondary)
                             Text(log.message)
                                 .font(.caption)
@@ -521,7 +571,7 @@ struct MainControlView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .foregroundColor(.teal)
+                    .foregroundColor(Color(red: 0.0, green: 0.5, blue: 0.5))
                     .font(.title3)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -552,7 +602,7 @@ struct MainControlView: View {
                     }
                 }
                 .disabled(apiConfigManager.isChecking)
-                .buttonStyle(.bordered)
+                .compatibleBorderedStyle()
                 .controlSize(.small)
 
                 // 推送按钮
@@ -567,8 +617,8 @@ struct MainControlView: View {
                     }
                 }
                 .disabled(server.connectedPeers.isEmpty || apiConfigManager.isPushing || apiConfigManager.configJSON.isEmpty)
-                .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .compatibleButtonStyle()
+                .accentColor(Color(red: 0.0, green: 0.5, blue: 0.5))
                 .controlSize(.small)
             }
 
@@ -580,8 +630,8 @@ struct MainControlView: View {
                         apiStatusDot("QQ歌词", status: apiConfigManager.qqMusicLyricsOK)
                         apiStatusDot("网易搜索", status: apiConfigManager.neteaseSearchOK)
                         apiStatusDot("网易歌词", status: apiConfigManager.neteaseLyricsOK)
-                        apiStatusDot("酷狗搜索", status: apiConfigManager.kugouSearchOK)
-                        apiStatusDot("酷狗歌词", status: apiConfigManager.kugouLyricsOK)
+                        apiStatusDot("歌词库搜索", status: apiConfigManager.kugouSearchOK)
+                        apiStatusDot("歌词库歌词", status: apiConfigManager.kugouLyricsOK)
                     }
 
                     if let time = apiConfigManager.lastCheckTime {
@@ -593,7 +643,7 @@ struct MainControlView: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.05)))
     }
 
     @ViewBuilder
@@ -605,6 +655,190 @@ struct MainControlView: View {
             Text(name)
                 .font(.caption2)
                 .foregroundColor(.secondary)
+        }
+    }
+
+    // MARK: - AI语音校准卡片
+    private var aiCalibrationCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: appState.aiModeEnabled ? "waveform.circle.fill" : "waveform.circle")
+                    .foregroundColor(appState.aiModeEnabled ? .green : .secondary)
+                    .font(.title3)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI语音校准")
+                        .font(.subheadline.weight(.medium))
+                    if appState.aiModeEnabled {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(appState.voiceCalibration.isConnected ? Color.green : Color.orange)
+                                .frame(width: 6, height: 6)
+                            Text(appState.voiceCalibration.statusMessage)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            if appState.lyricsMatcher.calibrationCount > 0 {
+                                Text("· 已校准\(appState.lyricsMatcher.calibrationCount)次")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                    } else {
+                        Text("调音台人声 → AI自动跟踪歌词位置")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                // AI模式开关
+                Button(action: { appState.toggleAIMode() }) {
+                    Text(appState.aiModeEnabled ? "关闭" : "开启")
+                }
+                .compatibleButtonStyle()
+                .accentColor(appState.aiModeEnabled ? .red : .green)
+                .controlSize(.small)
+            }
+
+            // 启用时显示：音频设备选择 + 识别文本
+            if appState.aiModeEnabled {
+                // 音频输入设备选择
+                HStack(spacing: 8) {
+                    Text("输入设备:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    if #available(macOS 12.0, *) {
+                        Picker("", selection: $appState.voiceCalibration.selectedInputDeviceID) {
+                            Text("选择设备").tag(nil as AudioDeviceID?)
+                            ForEach(appState.voiceCalibration.availableInputDevices) { device in
+                                Text(device.name).tag(device.id as AudioDeviceID?)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 200)
+                    }
+
+                    Button(action: { appState.voiceCalibration.refreshInputDevices() }) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                }
+
+                // 实时识别文本
+                if !appState.voiceCalibration.recognizedText.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "text.bubble")
+                            .font(.caption)
+                            .foregroundColor(.blue)
+                        Text(appState.voiceCalibration.recognizedText)
+                            .font(.caption)
+                            .foregroundColor(.primary)
+                            .lineLimit(2)
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.blue.opacity(0.08)))
+                }
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(appState.aiModeEnabled ? Color.green.opacity(0.05) : Color.black.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(appState.aiModeEnabled ? Color.green.opacity(0.3) : Color.clear, lineWidth: 1)
+        )
+    }
+
+    // MARK: - AI调试面板
+    private var aiDebugPanel: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // 状态总览
+                    GroupBox(label: Text("状态")) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            statusRow("AI模式", value: appState.aiModeEnabled ? "开启" : "关闭",
+                                     color: appState.aiModeEnabled ? .green : .secondary)
+                            statusRow("监听状态", value: appState.voiceCalibration.isListening ? "监听中" : "未监听",
+                                     color: appState.voiceCalibration.isListening ? .green : .secondary)
+                            statusRow("DashScope", value: appState.voiceCalibration.isConnected ? "已连接" : "未连接",
+                                     color: appState.voiceCalibration.isConnected ? .green : .red)
+                            statusRow("校准次数", value: "\(appState.lyricsMatcher.calibrationCount)", color: .blue)
+                            statusRow("当前行", value: appState.currentLineIndex >= 0 ? "第\(appState.currentLineIndex + 1)行" : "-", color: .primary)
+                        }
+                    }
+
+                    // 最近识别
+                    GroupBox(label: Text("实时识别")) {
+                        if appState.voiceCalibration.recognizedText.isEmpty {
+                            Text("等待语音输入...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text(appState.voiceCalibration.recognizedText)
+                                .font(.body)
+                                .foregroundColor(.primary)
+                        }
+                    }
+
+                    // 最近校准记录
+                    GroupBox(label: Text("校准记录")) {
+                        if appState.lyricsMatcher.matchHistory.isEmpty {
+                            Text("暂无校准记录")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(appState.lyricsMatcher.matchHistory.suffix(10).reversed(), id: \.time) { record in
+                                    HStack(spacing: 8) {
+                                        Text("→ 第\(record.matchedLine + 1)行")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundColor(.green)
+                                        Text("\(String(format: "%.0f%%", record.confidence * 100))")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundColor(.blue)
+                                        Text(record.text.prefix(20) + (record.text.count > 20 ? "..." : ""))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 调试日志
+                    GroupBox(label: Text("调试日志")) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(appState.voiceCalibration.debugMessages.suffix(30).enumerated()), id: \.offset) { _, msg in
+                                Text(msg)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .id(msg)
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusRow(_ label: String, value: String, color: Color) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(width: 80, alignment: .leading)
+            Text(value)
+                .font(.caption.weight(.medium))
+                .foregroundColor(color)
         }
     }
 

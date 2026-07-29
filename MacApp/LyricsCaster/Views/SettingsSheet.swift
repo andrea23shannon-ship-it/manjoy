@@ -5,9 +5,14 @@
 import SwiftUI
 
 struct SettingsSheet: View {
-    @Environment(\.dismiss) var dismiss
+    @Environment(\.presentationMode) var presentationMode
     @EnvironmentObject var apiConfigManager: APIConfigManager
     @EnvironmentObject var server: MultipeerServer
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var screenManager: ScreenManager
+    @State private var showLyricsLibrary = false
+    @State private var macPairCode = ""
+    @ObservedObject private var libraryManager = LyricsLibraryManager.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,7 +21,7 @@ struct SettingsSheet: View {
                 Text("设置")
                     .font(.title2.weight(.semibold))
                 Spacer()
-                Button("完成") { dismiss() }
+                Button("完成") { presentationMode.wrappedValue.dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding()
@@ -25,6 +30,15 @@ struct SettingsSheet: View {
 
             ScrollView {
                 VStack(spacing: 16) {
+                    // 投影设置
+                    projectionSection
+
+                    // 店铺配对码
+                    pairCodeSection
+
+                    // 歌词库管理
+                    lyricsLibrarySection
+
                     // API 接口管理
                     apiConfigSection
 
@@ -34,7 +48,194 @@ struct SettingsSheet: View {
                 .padding()
             }
         }
-        .frame(width: 560, height: 480)
+        .frame(width: 560, height: 520)
+        .sheet(isPresented: $showLyricsLibrary) {
+            LyricsLibrarySheet()
+                .environmentObject(appState)
+        }
+    }
+
+    // MARK: - 店铺配对码
+    private var pairCodeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.green)
+                    .font(.title3)
+                Text("店铺配对码")
+                    .font(.headline)
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                TextField("配对码", text: $macPairCode)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 140)
+                    .font(.title3.monospacedDigit())
+                Button("保存") {
+                    let c = macPairCode.trimmingCharacters(in: .whitespaces)
+                    if !c.isEmpty { UserDefaults.standard.set(c, forKey: MultipeerServer.pairCodeKey) }
+                }
+                Spacer()
+            }
+            Text("手机第一次连接投影时，需在 App 里输入这个配对码（输一次即可，本机记住，之后自动重连无需再输）。没有配对码的设备无法连接，防止客人乱连你的投影。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor)))
+        .onAppear { macPairCode = server.storePairCode }
+    }
+
+    // MARK: - 投影设置
+    private var projectionSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "rectangle.on.rectangle")
+                    .foregroundColor(.green)
+                    .font(.title3)
+                Text("投影设置")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Divider()
+
+            Toggle(isOn: $screenManager.autoProjection) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自动投影")
+                        .font(.callout)
+                    Text("检测到投影仪（外接屏幕）接入时，自动开始投影")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+        }
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
+    }
+
+    // MARK: - 歌词库管理
+    private var lyricsLibrarySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "music.note.list")
+                    .foregroundColor(.purple)
+                    .font(.title3)
+                Text("歌词库管理")
+                    .font(.headline)
+
+                Spacer()
+
+                Text("\(libraryManager.items.count) 首歌词")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Divider()
+
+            // 最近添加的歌词（最多3首）
+            if libraryManager.items.isEmpty {
+                HStack {
+                    Spacer()
+                    VStack(spacing: 6) {
+                        Text("暂无歌词")
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                        Text("使用歌词制作器生成歌词后会自动同步到这里")
+                            .font(.caption)
+                            .foregroundColor(.secondary.opacity(0.6))
+                    }
+                    .padding(.vertical, 8)
+                    Spacer()
+                }
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(Array(libraryManager.items.prefix(3))) { item in
+                        HStack(spacing: 8) {
+                            Image(systemName: "music.note")
+                                .font(.caption)
+                                .foregroundColor(.purple.opacity(0.6))
+                            Text(item.title)
+                                .font(.callout)
+                                .lineLimit(1)
+                            Text("- \(item.artist)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(item.lyricsCount)行")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    if libraryManager.items.count > 3 {
+                        Text("还有 \(libraryManager.items.count - 3) 首...")
+                            .font(.caption)
+                            .foregroundColor(.secondary.opacity(0.6))
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 12) {
+                Button(action: { showLyricsLibrary = true }) {
+                    Label("打开歌词库", systemImage: "list.bullet.rectangle")
+                }
+                .compatibleButtonStyle()
+
+                Button(action: { libraryManager.importFiles() }) {
+                    Label("导入歌词", systemImage: "square.and.arrow.down")
+                }
+                .compatibleBorderedStyle()
+
+                Spacer()
+
+                Button(action: { libraryManager.openInFinder() }) {
+                    Label("文件夹", systemImage: "folder")
+                }
+                .compatibleBorderedStyle()
+            }
+
+            Divider()
+
+            // 云端同步
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "cloud.fill")
+                        .foregroundColor(.blue)
+                        .font(.caption)
+                    Text("云端同步")
+                        .font(.callout.weight(.medium))
+                    Spacer()
+                    Text(libraryManager.cloudServerURL)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 10) {
+                    Button(action: { libraryManager.syncFromCloud() }) {
+                        Label("从云端同步", systemImage: "icloud.and.arrow.down")
+                    }
+                    .compatibleBorderedStyle()
+                    .disabled(libraryManager.isLoading)
+
+                    Spacer()
+                }
+
+                if !libraryManager.cloudSyncStatus.isEmpty {
+                    Text(libraryManager.cloudSyncStatus)
+                        .font(.caption)
+                        .foregroundColor(libraryManager.cloudSyncStatus.contains("失败") || libraryManager.cloudSyncStatus.contains("无效")
+                            ? .red : .green)
+                }
+            }
+        }
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
     // MARK: - API 接口管理
@@ -43,7 +244,7 @@ struct SettingsSheet: View {
             // 标题行
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .foregroundColor(.teal)
+                    .foregroundColor(Color(red: 0.0, green: 0.5, blue: 0.5))
                     .font(.title3)
                 Text("API 接口管理")
                     .font(.headline)
@@ -74,8 +275,8 @@ struct SettingsSheet: View {
                     apiStatusRow("网易云 歌词", status: apiConfigManager.neteaseLyricsOK)
                 }
                 HStack(spacing: 0) {
-                    apiStatusRow("酷狗 搜索", status: apiConfigManager.kugouSearchOK)
-                    apiStatusRow("酷狗 歌词", status: apiConfigManager.kugouLyricsOK)
+                    apiStatusRow("歌词库 搜索", status: apiConfigManager.kugouSearchOK)
+                    apiStatusRow("歌词库 歌词", status: apiConfigManager.kugouLyricsOK)
                 }
             }
 
@@ -94,7 +295,7 @@ struct SettingsSheet: View {
                 }) {
                     Label("刷新配置", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
+                .compatibleBorderedStyle()
                 .disabled(apiConfigManager.isLoading)
 
                 Button(action: {
@@ -108,7 +309,7 @@ struct SettingsSheet: View {
                         Label("检测接口", systemImage: "stethoscope")
                     }
                 }
-                .buttonStyle(.bordered)
+                .compatibleBorderedStyle()
                 .disabled(apiConfigManager.isChecking)
 
                 Spacer()
@@ -124,13 +325,13 @@ struct SettingsSheet: View {
                         Label("推送到手机", systemImage: "iphone.and.arrow.forward")
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .compatibleButtonStyle()
+                .accentColor(Color(red: 0.0, green: 0.5, blue: 0.5))
                 .disabled(server.connectedPeers.isEmpty || apiConfigManager.isPushing || apiConfigManager.configJSON.isEmpty)
             }
         }
         .padding()
-        .background(RoundedRectangle(cornerRadius: 12).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
     // MARK: - 关于
@@ -148,7 +349,7 @@ struct SettingsSheet: View {
             Divider()
 
             HStack {
-                Text("民谣棠歌词助手")
+                Text("民谣棠投屏助手")
                     .font(.subheadline)
                 Spacer()
                 Text("v1.0")
@@ -156,12 +357,12 @@ struct SettingsSheet: View {
                     .foregroundColor(.secondary)
             }
 
-            Text("iOS搜索歌词 → Mac投影显示，支持QQ音乐、网易云、酷狗三大平台")
+            Text("iOS搜索歌词 → Mac投影显示，支持QQ音乐、网易云、民谣棠歌词库")
                 .font(.caption)
                 .foregroundColor(.secondary)
         }
         .padding()
-        .background(RoundedRectangle(cornerRadius: 12).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.05)))
     }
 
     // MARK: - 辅助

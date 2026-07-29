@@ -6,18 +6,19 @@ import SwiftUI
 
 struct SingerLyricsView: View {
     @EnvironmentObject var client: MultipeerClient
+    @ObservedObject private var pm = PlaybackManager.shared
     let song: SongInfo
     @Binding var lyrics: [LyricLine]
     var autoPlay: Bool = true  // 默认自动播放
 
-    @State private var currentLineIndex: Int = -1
-    @State private var isPlaying = false
-    @State private var currentTime: Double = 0
-    @State private var playbackTimer: Timer?
+    // 上一首/下一首（播放列表模式）
+    var hasPrevSong: Bool = false
+    var hasNextSong: Bool = false
+    var onPrevSong: (() -> Void)?
+    var onNextSong: (() -> Void)?
+
     @State private var scrollMode: ScrollMode = .auto
     @State private var showControls = true
-    @State private var lineProgress: Double = 0  // 当前行进度 0~1
-    @State private var hasAutoPlayed = false  // 防止重复自动播放
     @State private var suppressOnChange = false // 防止 jumpToLine 后 onChange 重复发送
 
     // 设置相关
@@ -25,9 +26,13 @@ struct SingerLyricsView: View {
     @State private var showFontSizeSheet = false
     @State private var showSpeedSheet = false
     @State private var lyricsFontSize: Double = 20  // 默认字号
-    @State private var currentFontSize: Double = 26  // 当前行字号
+    @State private var currentFontSize: Double = 28  // 当前行字号（默认字号+8）
     @State private var speedOffset: Double = 0       // 歌词进度偏移（秒），正=提前，负=延后
     @State private var karaokeMode: Bool = true       // 卡拉OK模式（逐字变色）
+    @State private var displayLineCount: Int = 0       // 显示行数，0=全部显示
+    @State private var showDisplayLinesSheet = false    // 显示行数设置面板
+    @State private var showRoma: Bool = false             // 显示罗马音/音标
+    @State private var hasGeneratedJyutping: Bool = false  // 是否已本地生成过粤语拼音
 
     enum ScrollMode {
         case auto    // 自动按时间滚动
@@ -60,15 +65,14 @@ struct SingerLyricsView: View {
         }
         .onAppear {
             loadSettings()
-            if autoPlay && !hasAutoPlayed && !lyrics.isEmpty {
-                hasAutoPlayed = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    startPlayback()
-                }
-            }
+            showRoma = false
+            hasGeneratedJyutping = false
+            pm.speedOffset = speedOffset
+            print("[SingerLyricsView] onAppear, pm.isPlaying=\(pm.isPlaying), pm.currentTime=\(pm.currentTime)")
         }
         .onDisappear {
-            stopPlayback()
+            // 不做任何事！PlaybackManager Timer 继续运行，Mac 持续收到同步
+            print("[SingerLyricsView] onDisappear, pm.isPlaying=\(pm.isPlaying) - 不停止播放")
         }
         .sheet(isPresented: $showSettingsMenu) {
             settingsMenuSheet
@@ -78,6 +82,9 @@ struct SingerLyricsView: View {
         }
         .sheet(isPresented: $showSpeedSheet) {
             speedSheet
+        }
+        .sheet(isPresented: $showDisplayLinesSheet) {
+            displayLinesSheet
         }
     }
 
@@ -91,14 +98,30 @@ struct SingerLyricsView: View {
                 .font(.caption)
                 .foregroundColor(.white.opacity(0.6))
 
-            // Mac连接状态
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(client.isConnected ? Color.green : Color.red)
-                    .frame(width: 6, height: 6)
-                Text(client.isConnected ? "Mac已连接" : "Mac未连接")
-                    .font(.caption2)
-                    .foregroundColor(.white.opacity(0.5))
+            // Mac连接状态 + AI模式指示
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(client.isConnected ? Color.green : Color.red)
+                        .frame(width: 6, height: 6)
+                    Text(client.isConnected ? "Mac已连接" : "Mac未连接")
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.5))
+                }
+
+                if pm.aiModeEnabled {
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green)
+                        Text("AI校准")
+                            .font(.caption2)
+                            .foregroundColor(.green)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.green.opacity(0.2)))
+                }
             }
         }
         .padding(.vertical, 8)
@@ -119,19 +142,19 @@ struct SingerLyricsView: View {
                             jumpToLine(index)
                         }) {
                             VStack(spacing: 6) {
-                                if index == currentLineIndex {
+                                if index == pm.currentLineIndex {
                                     if karaokeMode {
-                                        karaokeText(line.text, progress: lineProgress)
+                                        karaokeText(line.text, progress: pm.lineProgress)
                                             .multilineTextAlignment(.center)
                                             .scaleEffect(1.05)
-                                            .animation(.easeInOut(duration: 0.3), value: currentLineIndex)
+                                            .animation(.easeInOut(duration: 0.3), value: pm.currentLineIndex)
                                     } else {
                                         Text(line.text)
                                             .font(.system(size: currentFontSize, weight: .bold))
                                             .foregroundColor(Color(red: 0.2, green: 0.9, blue: 0.4))
                                             .multilineTextAlignment(.center)
                                             .scaleEffect(1.05)
-                                            .animation(.easeInOut(duration: 0.3), value: currentLineIndex)
+                                            .animation(.easeInOut(duration: 0.3), value: pm.currentLineIndex)
                                     }
                                 } else {
                                     Text(line.text)
@@ -140,10 +163,25 @@ struct SingerLyricsView: View {
                                         .multilineTextAlignment(.center)
                                 }
 
+                                // 罗马音/音标（显示在歌词和翻译之间）
+                                if showRoma, let roma = line.roma, !roma.isEmpty {
+                                    if index == pm.currentLineIndex {
+                                        Text(roma)
+                                            .font(.system(size: currentFontSize * 0.55, weight: .medium))
+                                            .foregroundColor(Color(red: 0.6, green: 0.8, blue: 1.0))
+                                            .multilineTextAlignment(.center)
+                                    } else {
+                                        Text(roma)
+                                            .font(.system(size: lyricsFontSize * 0.6))
+                                            .foregroundColor(Color(red: 0.6, green: 0.8, blue: 1.0).opacity(index < pm.currentLineIndex ? 0.3 : 0.5))
+                                            .multilineTextAlignment(.center)
+                                    }
+                                }
+
                                 if let trans = line.translation, !trans.isEmpty {
-                                    if index == currentLineIndex {
+                                    if index == pm.currentLineIndex {
                                         if karaokeMode {
-                                            karaokeText(trans, progress: lineProgress, fontSize: currentFontSize * 0.6)
+                                            karaokeText(trans, progress: pm.lineProgress, fontSize: currentFontSize * 0.6)
                                                 .multilineTextAlignment(.center)
                                         } else {
                                             Text(trans)
@@ -164,24 +202,33 @@ struct SingerLyricsView: View {
                         }
                         .buttonStyle(.plain)
                         .id(line.id)
+                        .opacity(lineVisibilityOpacity(index: index))
+                        .animation(.easeInOut(duration: 0.3), value: pm.currentLineIndex)
                     }
                 }
 
                 // 下方空白
                 Spacer().frame(height: UIScreen.main.bounds.height * 0.35)
             }
-            .onChange(of: currentLineIndex, perform: { newIdx in
+            .onChange(of: pm.currentLineIndex, perform: { newIdx in
                 guard newIdx >= 0 && newIdx < lyrics.count else { return }
                 withAnimation(.easeInOut(duration: 0.4)) {
                     proxy.scrollTo(lyrics[newIdx].id, anchor: .center)
                 }
-                // jumpToLine 已经发过消息，不重复发送
-                if suppressOnChange {
-                    suppressOnChange = false
-                } else {
-                    client.sendLineChanged(lineIndex: newIdx, currentTime: currentTime)
-                }
+                // Mac 端通过 playbackSync + updateCurrentLine() 自行计算行号
+                // 不再从这里发 lineChanged，避免两个源冲突导致歌词跳跃
             })
+            .onAppear {
+                // 回到歌词页时，滚动到当前播放行
+                let idx = pm.currentLineIndex
+                if idx >= 0 && idx < lyrics.count {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo(lyrics[idx].id, anchor: .center)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -191,11 +238,11 @@ struct SingerLyricsView: View {
             // 进度信息行
             if !lyrics.isEmpty {
                 HStack {
-                    Text(formatTime(currentTime))
+                    Text(formatTime(pm.currentTime))
                         .font(.caption2.monospacedDigit())
                         .foregroundColor(.white.opacity(0.5))
                     Spacer()
-                    Text("\(max(0, currentLineIndex + 1))/\(lyrics.count)")
+                    Text("\(max(0, pm.currentLineIndex + 1))/\(lyrics.count)")
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.5))
                 }
@@ -203,16 +250,8 @@ struct SingerLyricsView: View {
                 .padding(.top, 8)
             }
 
-            // 功能按钮行（参考图1布局：一排小图标）
+            // 功能按钮行（参考QQ音乐布局）
             HStack(spacing: 0) {
-                // 模式切换
-                bottomIconButton(
-                    icon: scrollMode == .auto ? "timer" : "hand.tap",
-                    label: scrollMode == .auto ? "自动" : "手动"
-                ) {
-                    toggleScrollMode()
-                }
-
                 // 上一行
                 bottomIconButton(icon: "backward.end.fill", label: "上一句") {
                     previousLine()
@@ -223,6 +262,26 @@ struct SingerLyricsView: View {
                     showSettingsMenu = true
                 }
 
+                // 音（音标开关，仅粤语歌显示，参考QQ音乐"音"按钮）
+                if isCantonese {
+                    Button(action: {
+                        showRoma.toggle()
+                        if showRoma {
+                            generateJyutpingIfNeeded()
+                        }
+                        saveSettings()
+                    }) {
+                        VStack(spacing: 3) {
+                            Image(systemName: "textformat.abc")
+                                .font(.system(size: 20))
+                            Text(showRoma ? "音on" : "音off")
+                                .font(.system(size: 10))
+                        }
+                        .foregroundColor(showRoma ? Color(red: 0.2, green: 0.9, blue: 0.4) : .white.opacity(0.7))
+                        .frame(width: 60, height: 50)
+                    }
+                }
+
                 // 重头
                 bottomIconButton(icon: "arrow.counterclockwise", label: "重头") {
                     restart()
@@ -230,13 +289,37 @@ struct SingerLyricsView: View {
 
                 Spacer()
 
-                // 播放/暂停（大按钮，右下角）
+                // 上一首/下一首 + 播放/暂停
+                if hasPrevSong || hasNextSong {
+                    // 上一首
+                    Button(action: { onPrevSong?() }) {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 22))
+                            .foregroundColor(hasPrevSong ? .white : .white.opacity(0.3))
+                    }
+                    .disabled(!hasPrevSong)
+                    .padding(.trailing, 12)
+                }
+
+                // 播放/暂停（大按钮）
                 Button(action: togglePlayback) {
-                    Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    Image(systemName: pm.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 50))
                         .foregroundColor(.white)
                 }
-                .padding(.trailing, 16)
+
+                if hasPrevSong || hasNextSong {
+                    // 下一首
+                    Button(action: { onNextSong?() }) {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 22))
+                            .foregroundColor(hasNextSong ? .white : .white.opacity(0.3))
+                    }
+                    .disabled(!hasNextSong)
+                    .padding(.leading, 12)
+                }
+
+                Spacer().frame(width: 16)
             }
             .padding(.vertical, 8)
         }
@@ -304,6 +387,28 @@ struct SingerLyricsView: View {
                     }
                 }
 
+                Button(action: {
+                    showSettingsMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        showDisplayLinesSheet = true
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "line.3.horizontal")
+                            .frame(width: 28)
+                            .foregroundColor(.primary)
+                        Text("显示行数")
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text(displayLineCount == 0 ? "全部" : "\(displayLineCount)行")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
                 Toggle(isOn: $karaokeMode) {
                     HStack {
                         Image(systemName: "music.mic")
@@ -314,6 +419,56 @@ struct SingerLyricsView: View {
                     }
                 }
                 .onChange(of: karaokeMode) { _ in saveSettings() }
+
+                // AI语音校准开关
+                Toggle(isOn: Binding(
+                    get: { pm.aiModeEnabled },
+                    set: { newValue in
+                        pm.aiModeEnabled = newValue
+                        // 通知Mac端同步开关状态
+                        client.sendToMac(PeerMessage.aiModeSync(enabled: newValue))
+                    }
+                )) {
+                    HStack {
+                        Image(systemName: "waveform.circle")
+                            .frame(width: 28)
+                            .foregroundColor(pm.aiModeEnabled ? .green : .primary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("AI语音校准")
+                                .foregroundColor(.primary)
+                            Text("Mac端分析人声自动跟踪歌词")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .tint(.green)
+
+                // 音标开关 - 仅粤语歌显示（language==1）
+                if isCantonese {
+                    Toggle(isOn: $showRoma) {
+                        HStack {
+                            Image(systemName: "textformat.abc")
+                                .frame(width: 28)
+                                .foregroundColor(.primary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("显示音标")
+                                    .foregroundColor(.primary)
+                                if JyutpingService.shared.isAvailable {
+                                    Text("粤语拼音 Jyutping")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .onChange(of: showRoma) { newValue in
+                        if newValue {
+                            generateJyutpingIfNeeded()
+                        }
+                        saveSettings()
+                    }
+                }
 
                 Button(action: {
                     showSettingsMenu = false
@@ -370,19 +525,27 @@ struct SingerLyricsView: View {
                         Text("小")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        Slider(value: $lyricsFontSize, in: 14...36, step: 2)
+                        Slider(value: $lyricsFontSize, in: 14...56, step: 2)
                             .tint(Color(red: 0.2, green: 0.9, blue: 0.4))
                             .onChange(of: lyricsFontSize, perform: { _ in
-                                currentFontSize = lyricsFontSize + 6
+                                currentFontSize = lyricsFontSize + 8
                                 saveSettings()
                             })
-                        Text("超大")
+                        Text("巨大")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
 
+                    // 当前字号显示
+                    Text("当前字号: \(Int(lyricsFontSize))pt / 当前行: \(Int(currentFontSize))pt")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+
                     // 档位标记
                     HStack {
+                        Text("14").font(.caption2).foregroundColor(.secondary)
+                        Spacer()
                         Text("小").font(.caption2).foregroundColor(.secondary)
                         Spacer()
                         Text("标准").font(.caption2).foregroundColor(.secondary)
@@ -390,6 +553,8 @@ struct SingerLyricsView: View {
                         Text("大").font(.caption2).foregroundColor(.secondary)
                         Spacer()
                         Text("超大").font(.caption2).foregroundColor(.secondary)
+                        Spacer()
+                        Text("巨大").font(.caption2).foregroundColor(.secondary)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -513,6 +678,47 @@ struct SingerLyricsView: View {
         .presentationDetents([.medium])
     }
 
+    // MARK: - 显示行数设置
+    private var displayLinesSheet: some View {
+        NavigationView {
+            List {
+                Section(header: Text("选择显示行数")) {
+                    ForEach([0, 3, 5, 7, 9], id: \.self) { count in
+                        Button(action: {
+                            displayLineCount = count
+                            saveSettings()
+                        }) {
+                            HStack {
+                                Text(count == 0 ? "全部显示" : "\(count) 行")
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if displayLineCount == count {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(Color(red: 0.2, green: 0.9, blue: 0.4))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section(header: Text("说明")) {
+                    Text("控制歌词页面同时显示的行数，减少行数可让当前歌词更突出。选择「全部显示」则显示所有歌词。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("显示行数")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { showDisplayLinesSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
     // MARK: - 卡拉OK逐字变色（AttributedString方式，支持自动换行）
     private func karaokeText(_ text: String, progress: Double, fontSize: CGFloat = 0) -> some View {
         let size = fontSize > 0 ? fontSize : currentFontSize
@@ -549,11 +755,29 @@ struct SingerLyricsView: View {
             .multilineTextAlignment(.center)
     }
 
+    // MARK: - 显示行数控制（透明度方式，不影响布局）
+    private func lineVisibilityOpacity(index: Int) -> Double {
+        // 0 = 全部显示
+        guard displayLineCount > 0 else { return 1.0 }
+        let activeIndex = max(pm.currentLineIndex, 0)
+        let distance = abs(index - activeIndex)
+        let half = displayLineCount / 2
+        if distance <= half {
+            return 1.0  // 在显示范围内，完全显示
+        } else if distance <= half + 2 {
+            // 边缘渐隐效果
+            let fade = Double(distance - half) / 2.0
+            return max(0.05, 1.0 - fade * 0.45)
+        } else {
+            return 0.05  // 远处的行几乎透明但仍占位
+        }
+    }
+
     // MARK: - 颜色
     private func lineColor(index: Int) -> Color {
-        if index == currentLineIndex {
+        if index == pm.currentLineIndex {
             return Color(red: 0.2, green: 0.9, blue: 0.4)
-        } else if index < currentLineIndex {
+        } else if index < pm.currentLineIndex {
             return .white.opacity(0.3)
         } else {
             return .white.opacity(0.6)
@@ -562,7 +786,7 @@ struct SingerLyricsView: View {
 
     // MARK: - 播放控制
     private func togglePlayback() {
-        if isPlaying {
+        if pm.isPlaying {
             pausePlayback()
         } else {
             startPlayback()
@@ -570,132 +794,81 @@ struct SingerLyricsView: View {
     }
 
     private func startPlayback() {
-        isPlaying = true
-        client.sendPlaybackControl(action: .play)
-
-        if scrollMode == .auto {
-            playbackTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-                currentTime += 0.1
-                updateCurrentLineByTime()
-                // 每0.1秒发送一次同步（含lineProgress，供Mac逐字动画对齐）
-                client.sendPlaybackSync(currentTime: currentTime, isPlaying: true, lineProgress: lineProgress)
-            }
-        }
+        pm.startPlayback()
     }
 
     private func pausePlayback() {
-        isPlaying = false
-        playbackTimer?.invalidate()
-        playbackTimer = nil
-        client.sendPlaybackControl(action: .pause)
-        client.sendPlaybackSync(currentTime: currentTime, isPlaying: false, lineProgress: lineProgress)
+        pm.pausePlayback()
     }
 
     private func stopPlayback() {
-        isPlaying = false
-        playbackTimer?.invalidate()
-        playbackTimer = nil
-        client.sendPlaybackControl(action: .stop)
+        pm.stopPlayback()
     }
 
     private func restart() {
-        pausePlayback()
-        currentTime = 0
-        currentLineIndex = -1
-        lineProgress = 0
-        client.sendPlaybackSync(currentTime: 0, isPlaying: false, lineProgress: 0)
+        pm.restart()
     }
 
     // MARK: - 行导航
     private func nextLine() {
-        let newIdx = min(currentLineIndex + 1, lyrics.count - 1)
-        jumpToLine(newIdx)
+        pm.nextLine()
     }
 
     private func previousLine() {
-        let newIdx = max(currentLineIndex - 1, 0)
-        jumpToLine(newIdx)
+        pm.previousLine()
     }
 
     private func jumpToLine(_ index: Int) {
-        suppressOnChange = true  // 防止 onChange 重复发送
-        currentLineIndex = index
-        if index >= 0 && index < lyrics.count {
-            // 减去 speedOffset，使 adjustedTime (currentTime + speedOffset) 刚好等于行起始时间
-            // 这样逐字进度从第一个字开始
-            currentTime = lyrics[index].time - speedOffset
-        }
-        lineProgress = 0
-        // 只在这里发一次，onChange 里会跳过
-        client.sendLineChanged(lineIndex: index, currentTime: currentTime)
-        client.sendPlaybackSync(currentTime: currentTime, isPlaying: isPlaying, lineProgress: 0)
+        suppressOnChange = true
+        pm.jumpToLine(index)
     }
 
-    private func toggleScrollMode() {
-        if scrollMode == .auto {
-            scrollMode = .manual
-            pausePlayback()
-        } else {
-            scrollMode = .auto
-        }
-    }
 
-    // MARK: - 时间→行 + 行内进度（含速度偏移）
-    private func updateCurrentLineByTime() {
-        guard !lyrics.isEmpty else { return }
-        // 应用速度偏移：提前=加上偏移，延后=减去偏移
-        let adjustedTime = currentTime + speedOffset
-        var newIdx = currentLineIndex
-        for (i, line) in lyrics.enumerated() {
-            if adjustedTime >= line.time {
-                newIdx = i
-            } else {
-                break
-            }
-        }
-        if newIdx != currentLineIndex {
-            currentLineIndex = newIdx
-        }
-        updateLineProgress(adjustedTime: adjustedTime)
-    }
-
-    private func updateLineProgress(adjustedTime: Double? = nil) {
-        guard currentLineIndex >= 0 && currentLineIndex < lyrics.count else {
-            lineProgress = 0
-            return
-        }
-        let time = adjustedTime ?? (currentTime + speedOffset)
-        let lineStart = lyrics[currentLineIndex].time
-        let lineEnd: Double
-        if currentLineIndex + 1 < lyrics.count {
-            lineEnd = lyrics[currentLineIndex + 1].time
-        } else {
-            lineEnd = lineStart + 10.0
-        }
-        let duration = lineEnd - lineStart
-        guard duration > 0 else {
-            lineProgress = 1.0
-            return
-        }
-        lineProgress = min(max((time - lineStart) / duration, 0), 1)
-    }
 
     // MARK: - 设置持久化
     private func loadSettings() {
         lyricsFontSize = UserDefaults.standard.double(forKey: "lyrics_font_size")
         if lyricsFontSize < 14 { lyricsFontSize = 20 }
-        currentFontSize = lyricsFontSize + 6
+        currentFontSize = lyricsFontSize + 8
         speedOffset = UserDefaults.standard.double(forKey: "lyrics_speed_offset")
         // 卡拉OK模式默认开启，只有明确关闭过才为 false
         if UserDefaults.standard.object(forKey: "lyrics_karaoke_mode") != nil {
             karaokeMode = UserDefaults.standard.bool(forKey: "lyrics_karaoke_mode")
         }
+        // 显示行数，默认0=全部
+        displayLineCount = UserDefaults.standard.integer(forKey: "lyrics_display_line_count")
+        // 音标开关不从持久化读取，每首歌默认关闭
     }
 
     private func saveSettings() {
         UserDefaults.standard.set(lyricsFontSize, forKey: "lyrics_font_size")
         UserDefaults.standard.set(speedOffset, forKey: "lyrics_speed_offset")
         UserDefaults.standard.set(karaokeMode, forKey: "lyrics_karaoke_mode")
+        UserDefaults.standard.set(displayLineCount, forKey: "lyrics_display_line_count")
+        // 音标开关不持久化，只在当前歌词生效
+    }
+
+    // MARK: - 粤语拼音(Jyutping)本地生成
+    /// 是否为粤语歌（QQ音乐 language==1）
+    private var isCantonese: Bool {
+        song.language == 1
+    }
+
+    /// 按需生成粤语拼音（只生成一次）
+    private func generateJyutpingIfNeeded() {
+        // 如果已经有 API 返回的 roma 数据，不覆盖
+        let hasApiRoma = lyrics.contains { $0.roma != nil && !($0.roma?.isEmpty ?? true) }
+        if hasApiRoma {
+            print("[SingerLyricsView] 已有API音标数据，跳过本地生成")
+            return
+        }
+        guard !hasGeneratedJyutping else { return }
+        guard JyutpingService.shared.isAvailable else {
+            print("[SingerLyricsView] Jyutping字典不可用")
+            return
+        }
+        JyutpingService.shared.generateRomaForLyrics(&lyrics)
+        hasGeneratedJyutping = true
     }
 
     private func formatTime(_ seconds: Double) -> String {

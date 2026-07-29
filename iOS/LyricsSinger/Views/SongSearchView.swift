@@ -10,6 +10,7 @@ struct SongSearchView: View {
     @Binding var selectedSong: SongInfo?
     @Binding var loadedLyrics: [LyricLine]
     @Binding var showLyricsView: Bool
+    @Binding var playlistIndex: Int
 
     @State private var keyword = ""
     @State private var isLoadingLyrics = false
@@ -22,6 +23,18 @@ struct SongSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // 标题（键盘弹出或有搜索结果时隐藏，节省空间）
+            if !isSearchFocused && searchService.searchResults.isEmpty && searchService.error == nil && !searchService.isSearching {
+                HStack {
+                    Text("搜索歌曲")
+                        .font(.largeTitle.bold())
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .padding(.top, 4)
+                .transition(.opacity)
+            }
+
             // 搜索栏
             searchBar
                 .padding()
@@ -69,7 +82,8 @@ struct SongSearchView: View {
                 resultsList
             }
         }
-        .navigationTitle("搜索歌曲")
+        .navigationBarTitleDisplayMode(.inline)
+        .animation(.easeInOut(duration: 0.2), value: isSearchFocused)
         .onAppear { loadRecentSearches() }
     }
 
@@ -80,11 +94,14 @@ struct SongSearchView: View {
             Picker("音乐源", selection: $searchService.selectedSource) {
                 Text("QQ音乐").tag(LyricsSource.qqMusic)
                 Text("网易云").tag(LyricsSource.netease)
-                Text("酷狗").tag(LyricsSource.kugou)
+                Text("民谣棠歌词").tag(LyricsSource.library)
             }
             .pickerStyle(.segmented)
-            .onChange(of: searchService.selectedSource) { _ in
-                if !keyword.trimmingCharacters(in: .whitespaces).isEmpty {
+            .onChange(of: searchService.selectedSource) { newSource in
+                if newSource == .library {
+                    // 切换到民谣棠歌词时自动加载全部歌词库列表
+                    Task { await searchService.search(keyword: "") }
+                } else if !keyword.trimmingCharacters(in: .whitespaces).isEmpty {
                     performSearch()
                 }
             }
@@ -217,6 +234,15 @@ struct SongSearchView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isLoadingLyrics)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if result.source == .library {
+                        Button(role: .destructive) {
+                            searchService.deleteCachedLyrics(sourceId: result.sourceId)
+                        } label: {
+                            Label("删除缓存", systemImage: "trash")
+                        }
+                    }
+                }
             }
         }
         .listStyle(.plain)
@@ -260,16 +286,31 @@ struct SongSearchView: View {
     }
 
     private func selectSong(_ result: SearchResult) {
+        // 如果选的是当前已加载的同一首歌，直接进入歌词页（不重置进度）
+        if let current = selectedSong,
+           current.title == result.title && current.artist == result.artist {
+            self.showLyricsView = true
+            return
+        }
+
         isLoadingLyrics = true
         Task {
             if let lyrics = await searchService.fetchLyrics(result: result) {
-                let song = SongInfo(title: result.title, artist: result.artist, album: result.album, duration: nil)
+                let song = SongInfo(title: result.title, artist: result.artist, album: result.album, duration: nil, language: result.language)
                 DispatchQueue.main.async {
                     self.selectedSong = song
                     self.loadedLyrics = lyrics
                     self.isLoadingLyrics = false
+                    // 记录播放列表索引（仅民谣棠歌词库有效）
+                    if let idx = searchService.searchResults.firstIndex(where: { $0.sourceId == result.sourceId && $0.source == result.source }) {
+                        self.playlistIndex = idx
+                    } else {
+                        self.playlistIndex = -1
+                    }
                     // 保存到最近搜索
                     saveToRecentSearches(result: result)
+                    // 通过 PlaybackManager 加载并播放
+                    PlaybackManager.shared.loadSong(song: song, lyrics: lyrics, autoPlay: true)
                     // 发送到Mac
                     self.client.sendSongLoaded(song: song, lyrics: lyrics)
                     // 切换到歌词显示
@@ -292,7 +333,8 @@ struct SongSearchView: View {
             artist: item.artist,
             album: item.album,
             source: item.lyricsSource,
-            sourceId: item.sourceId
+            sourceId: item.sourceId,
+            language: item.language
         )
         selectSong(result)
     }
@@ -314,7 +356,8 @@ struct SongSearchView: View {
             artist: result.artist,
             album: result.album,
             source: result.source.rawValue,
-            sourceId: result.sourceId
+            sourceId: result.sourceId,
+            language: result.language
         )
         recentSearches.insert(item, at: 0)
         // 限制数量
@@ -344,7 +387,7 @@ struct SongSearchView: View {
         switch source {
         case .netease: return .red
         case .qqMusic: return .green
-        case .kugou: return .blue
+        case .library: return .purple
         }
     }
 
@@ -425,6 +468,7 @@ struct RecentSearch: Codable, Identifiable {
     let album: String?
     let source: String       // rawValue of LyricsSource
     let sourceId: String
+    var language: Int?        // QQ音乐语言: 0=国语, 1=粤语, ...
 
     var lyricsSource: LyricsSource {
         LyricsSource(rawValue: source) ?? .qqMusic

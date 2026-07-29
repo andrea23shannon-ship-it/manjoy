@@ -7,8 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1820C9802F6A7A59009E49DD /* JyutpingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1820C97F2F6A7A59009E49DD /* JyutpingService.swift */; };
+		1820C9882F6A7E04009E49DD /* jyutping_dict.json in Resources */ = {isa = PBXBuildFile; fileRef = 1820C9872F6A7E04009E49DD /* jyutping_dict.json */; };
 		18A97B742F5DBAFF00FF0E7D /* APIConfigManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A97B732F5DBAFF00FF0E7D /* APIConfigManager.swift */; };
 		18A97B762F5DBB0600FF0E7D /* WebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A97B752F5DBB0600FF0E7D /* WebSocketClient.swift */; };
+		18F7C0B72F6D554300B2B715 /* PlaybackManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F7C0B62F6D554300B2B715 /* PlaybackManager.swift */; };
 		AA2B3C4D5E6F7A8B9C0D1E01 /* LyricsSingerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E01 /* LyricsSingerApp.swift */; };
 		AA2B3C4D5E6F7A8B9C0D1E02 /* LyricsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E02 /* LyricsModels.swift */; };
 		AA2B3C4D5E6F7A8B9C0D1E03 /* MultipeerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E03 /* MultipeerClient.swift */; };
@@ -17,11 +20,18 @@
 		AA2B3C4D5E6F7A8B9C0D1E06 /* SingerLyricsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E06 /* SingerLyricsView.swift */; };
 		AA2B3C4D5E6F7A8B9C0D1E07 /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E07 /* ConnectionView.swift */; };
 		AA2B3C4D5E6F7A8B9C0D1E08 /* MultipeerConnectivity.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB2B3C4D5E6F7A8B9C0D1E08 /* MultipeerConnectivity.framework */; };
+		CC0D1E0A5E6F7A8B00000001 /* DemoDataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0D1E0A5E6F7A8B00000001 /* DemoDataProvider.swift */; };
+		CC0D1E0A5E6F7A8B00000002 /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0D1E0A5E6F7A8B00000002 /* SettingsSheet.swift */; };
+		CC0D1E0A5E6F7A8B00000003 /* MultipeerServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0D1E0A5E6F7A8B00000003 /* MultipeerServer.swift */; };
+		CC0D1E0A5E6F7A8B00000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DD0D1E0A5E6F7A8B00000004 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1820C97F2F6A7A59009E49DD /* JyutpingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JyutpingService.swift; sourceTree = "<group>"; };
+		1820C9872F6A7E04009E49DD /* jyutping_dict.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = jyutping_dict.json; sourceTree = "<group>"; };
 		18A97B732F5DBAFF00FF0E7D /* APIConfigManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfigManager.swift; sourceTree = "<group>"; };
 		18A97B752F5DBB0600FF0E7D /* WebSocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketClient.swift; sourceTree = "<group>"; };
+		18F7C0B62F6D554300B2B715 /* PlaybackManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackManager.swift; sourceTree = "<group>"; };
 		BB2B3C4D5E6F7A8B9C0D1E01 /* LyricsSingerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsSingerApp.swift; sourceTree = "<group>"; };
 		BB2B3C4D5E6F7A8B9C0D1E02 /* LyricsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsModels.swift; sourceTree = "<group>"; };
 		BB2B3C4D5E6F7A8B9C0D1E03 /* MultipeerClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultipeerClient.swift; sourceTree = "<group>"; };
@@ -32,6 +42,10 @@
 		BB2B3C4D5E6F7A8B9C0D1E08 /* MultipeerConnectivity.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MultipeerConnectivity.framework; path = System/Library/Frameworks/MultipeerConnectivity.framework; sourceTree = SDKROOT; };
 		BB2B3C4D5E6F7A8B9C0D1E09 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB2B3C4D5E6F7A8B9C0D1E99 /* LyricsSinger.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LyricsSinger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DD0D1E0A5E6F7A8B00000001 /* DemoDataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDataProvider.swift; sourceTree = "<group>"; };
+		DD0D1E0A5E6F7A8B00000002 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
+		DD0D1E0A5E6F7A8B00000003 /* MultipeerServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultipeerServer.swift; sourceTree = "<group>"; };
+		DD0D1E0A5E6F7A8B00000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +66,7 @@
 				DD2B3C4D5E6F7A8B9C0D1E02 /* LyricsSinger */,
 				DD2B3C4D5E6F7A8B9C0D1E06 /* Products */,
 				DD2B3C4D5E6F7A8B9C0D1E07 /* Frameworks */,
+				1820C9872F6A7E04009E49DD /* jyutping_dict.json */,
 			);
 			sourceTree = "<group>";
 		};
@@ -59,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				BB2B3C4D5E6F7A8B9C0D1E01 /* LyricsSingerApp.swift */,
+				DD0D1E0A5E6F7A8B00000004 /* Assets.xcassets */,
 				DD2B3C4D5E6F7A8B9C0D1E03 /* Models */,
 				DD2B3C4D5E6F7A8B9C0D1E04 /* Services */,
 				DD2B3C4D5E6F7A8B9C0D1E05 /* Views */,
@@ -78,10 +94,14 @@
 		DD2B3C4D5E6F7A8B9C0D1E04 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				18F7C0B62F6D554300B2B715 /* PlaybackManager.swift */,
+				1820C97F2F6A7A59009E49DD /* JyutpingService.swift */,
 				18A97B752F5DBB0600FF0E7D /* WebSocketClient.swift */,
 				18A97B732F5DBAFF00FF0E7D /* APIConfigManager.swift */,
 				BB2B3C4D5E6F7A8B9C0D1E03 /* MultipeerClient.swift */,
 				BB2B3C4D5E6F7A8B9C0D1E04 /* LyricsSearchService.swift */,
+				DD0D1E0A5E6F7A8B00000001 /* DemoDataProvider.swift */,
+				DD0D1E0A5E6F7A8B00000003 /* MultipeerServer.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -92,6 +112,7 @@
 				BB2B3C4D5E6F7A8B9C0D1E05 /* SongSearchView.swift */,
 				BB2B3C4D5E6F7A8B9C0D1E06 /* SingerLyricsView.swift */,
 				BB2B3C4D5E6F7A8B9C0D1E07 /* ConnectionView.swift */,
+				DD0D1E0A5E6F7A8B00000002 /* SettingsSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -170,6 +191,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CC0D1E0A5E6F7A8B00000004 /* Assets.xcassets in Resources */,
+				1820C9882F6A7E04009E49DD /* jyutping_dict.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -186,9 +209,14 @@
 				AA2B3C4D5E6F7A8B9C0D1E04 /* LyricsSearchService.swift in Sources */,
 				18A97B742F5DBAFF00FF0E7D /* APIConfigManager.swift in Sources */,
 				18A97B762F5DBB0600FF0E7D /* WebSocketClient.swift in Sources */,
+				1820C9802F6A7A59009E49DD /* JyutpingService.swift in Sources */,
 				AA2B3C4D5E6F7A8B9C0D1E05 /* SongSearchView.swift in Sources */,
+				18F7C0B72F6D554300B2B715 /* PlaybackManager.swift in Sources */,
 				AA2B3C4D5E6F7A8B9C0D1E06 /* SingerLyricsView.swift in Sources */,
 				AA2B3C4D5E6F7A8B9C0D1E07 /* ConnectionView.swift in Sources */,
+				CC0D1E0A5E6F7A8B00000001 /* DemoDataProvider.swift in Sources */,
+				CC0D1E0A5E6F7A8B00000002 /* SettingsSheet.swift in Sources */,
+				CC0D1E0A5E6F7A8B00000003 /* MultipeerServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -221,7 +249,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -244,7 +272,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -252,54 +280,46 @@
 		AB2B3C4D5E6F7A8B9C0D1E03 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 3834U4YH2R;
-				GENERATE_INFOPLIST_FILE = YES;
+				CURRENT_PROJECT_VERSION = 15;
+				DEVELOPMENT_TEAM = JWH2T5V8TZ;
+				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LyricsSinger/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = LyricsSinger;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.lyricscaster.singer;
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.manjoytony.lyricshelper;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
 		AB2B3C4D5E6F7A8B9C0D1E04 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 3834U4YH2R;
-				GENERATE_INFOPLIST_FILE = YES;
+				CURRENT_PROJECT_VERSION = 15;
+				DEVELOPMENT_TEAM = JWH2T5V8TZ;
+				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LyricsSinger/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = LyricsSinger;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.lyricscaster.singer;
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.manjoytony.lyricshelper;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};

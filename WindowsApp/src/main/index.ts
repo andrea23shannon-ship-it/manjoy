@@ -9,6 +9,7 @@ import {
 } from 'electron';
 import path from 'path';
 import Store from 'electron-store';
+import { randomInt } from 'crypto';
 
 const isDev = !app.isPackaged;
 import { WebSocketServer } from './WebSocketServer';
@@ -23,6 +24,7 @@ const store = new Store<{
   style?: Record<string, unknown>;
   standbyGroups?: unknown[];
   importedFonts?: string[];
+  pairCode?: string;
 }>();
 
 // Declare window variables
@@ -31,6 +33,9 @@ let projectionWindow: BrowserWindow | null = null;
 let wsServer: WebSocketServer | null = null;
 let bonjourService: BonjourService | null = null;
 let screenManager: ScreenManager | null = null;
+let latestSongMessage: PeerMessage | null = null;
+let latestPlaybackMessage: PeerMessage | null = null;
+let latestLineMessage: PeerMessage | null = null;
 
 // IPC Channel constants
 const IPC_CHANNELS = {
@@ -50,7 +55,33 @@ const IPC_CHANNELS = {
   IMPORT_FONT: 'import-font',
   GET_FONTS: 'get-fonts',
   REMOVE_FONT: 'remove-font',
+  STYLE_UPDATED: 'style-updated',
+  SET_PAIR_CODE: 'set-pair-code',
 };
+
+function getPairCode(): string {
+  const saved = store.get('pairCode');
+  if (typeof saved === 'string' && /^\d{4,12}$/.test(saved)) return saved;
+  const generated = String(randomInt(100000, 1000000));
+  store.set('pairCode', generated);
+  return generated;
+}
+
+function lockWindowNavigation(window: BrowserWindow, allowedURL: string): void {
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, targetURL) => {
+    if (targetURL !== allowedURL) event.preventDefault();
+  });
+}
+
+function sendProjectionSnapshot(): void {
+  if (!projectionWindow || projectionWindow.isDestroyed()) return;
+  const style = store.get('style');
+  if (style) projectionWindow.webContents.send(IPC_CHANNELS.STYLE_UPDATED, style);
+  for (const message of [latestSongMessage, latestLineMessage, latestPlaybackMessage]) {
+    if (message) projectionWindow.webContents.send(IPC_CHANNELS.PEER_MESSAGE, message);
+  }
+}
 
 /**
  * Create the main control window
@@ -72,7 +103,8 @@ function createMainWindow(): void {
     ? 'http://localhost:5173'
     : `file://${path.join(__dirname, '../renderer/index.html')}`;
 
-  mainWindow.loadURL(startUrl);
+  lockWindowNavigation(mainWindow, startUrl);
+  void mainWindow.loadURL(startUrl);
 
   if (isDev) {
     mainWindow.webContents.openDevTools();
@@ -129,7 +161,9 @@ function createProjectionWindow(displayId: number): void {
     ? 'http://localhost:5173/projection.html'
     : `file://${path.join(__dirname, '../renderer/projection.html')}`;
 
-  projectionWindow.loadURL(projectionUrl);
+  lockWindowNavigation(projectionWindow, projectionUrl);
+  projectionWindow.webContents.once('did-finish-load', sendProjectionSnapshot);
+  void projectionWindow.loadURL(projectionUrl);
 
   if (isDev) {
     projectionWindow.webContents.openDevTools({ mode: 'detach' });
@@ -148,9 +182,18 @@ function initializeWebSocketServer(): void {
     return;
   }
 
-  wsServer = new WebSocketServer(9600);
+  wsServer = new WebSocketServer(9600, getPairCode);
 
   wsServer.on('message', (message: PeerMessage) => {
+    if (message.type === 'songLoaded') {
+      latestSongMessage = message;
+      latestLineMessage = null;
+      latestPlaybackMessage = null;
+    } else if (message.type === 'lineChanged') {
+      latestLineMessage = message;
+    } else if (message.type === 'playbackSync') {
+      latestPlaybackMessage = message;
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.PEER_MESSAGE, message);
     }
@@ -166,6 +209,10 @@ function initializeWebSocketServer(): void {
         deviceName,
       });
     }
+  });
+
+  wsServer.on('error', (error: Error) => {
+    console.error('[WebSocketServer] 启动失败:', error);
   });
 
   wsServer.start();
@@ -260,6 +307,7 @@ function setupIpcHandlers(): void {
     return {
       localIPs: ips,
       port: 9600,
+      pairCode: getPairCode(),
       bonjourActive: bonjourService?.isActive() || false,
       wsRunning: wsServer !== null,
     };
@@ -276,6 +324,16 @@ function setupIpcHandlers(): void {
       bonjourService = null;
     }
     return { success: true };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SET_PAIR_CODE, async (_event, rawCode: unknown) => {
+    const pairCode = typeof rawCode === 'string' ? rawCode.trim() : '';
+    if (!/^\d{4,12}$/.test(pairCode)) {
+      return { success: false, error: '配对码必须是 4-12 位数字' };
+    }
+    store.set('pairCode', pairCode);
+    wsServer?.disconnectAll(1012, 'Pair code changed');
+    return { success: true, pairCode };
   });
 
   // Start projection on specified display
@@ -330,7 +388,13 @@ function setupIpcHandlers(): void {
   // Save style
   ipcMain.handle(IPC_CHANNELS.SAVE_STYLE, async (_event, style: Record<string, unknown>) => {
     try {
+      if (!style || typeof style !== 'object' || JSON.stringify(style).length > 64 * 1024) {
+        return { success: false, error: '样式数据不正确' };
+      }
       store.set('style', style);
+      if (projectionWindow && !projectionWindow.isDestroyed()) {
+        projectionWindow.webContents.send(IPC_CHANNELS.STYLE_UPDATED, style);
+      }
       return { success: true };
     } catch (error) {
       console.error('Failed to save style:', error);

@@ -6,6 +6,7 @@
 import Foundation
 import MultipeerConnectivity
 import Combine
+import UIKit
 
 class MultipeerServer: NSObject, ObservableObject {
     // 服务标识（Mac和iOS必须相同）
@@ -23,7 +24,7 @@ class MultipeerServer: NSObject, ObservableObject {
     var onConnectionChanged: ((Bool, String) -> Void)?
 
     override init() {
-        self.myPeerID = MCPeerID(displayName: Host.current().localizedName ?? "Mac-LyricsCaster")
+        self.myPeerID = MCPeerID(displayName: UIDevice.current.name)
         super.init()
         setupSession()
     }

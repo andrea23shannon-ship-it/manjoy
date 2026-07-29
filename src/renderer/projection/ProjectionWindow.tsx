@@ -3,10 +3,10 @@ import { AnimationRenderer } from './AnimationRenderer';
 import {
   LyricLine,
   LyricsStyle,
-  PeerMessage,
   PeerMessageType,
   defaultStyle,
 } from '../../shared/types';
+import { calculateLineProgress, getNearestLineIndex } from '../models/LyricsModels';
 
 interface ProjectionState {
   lyrics: LyricLine[];
@@ -32,14 +32,12 @@ const ProjectionWindow: React.FC = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Initialize AnimationRenderer
     const renderer = new AnimationRenderer(canvas, state.style);
     rendererRef.current = renderer;
 
     // Resize canvas to fill window
     const resizeCanvas = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      renderer.resize(window.innerWidth, window.innerHeight);
     };
 
     resizeCanvas();
@@ -50,7 +48,7 @@ const ProjectionWindow: React.FC = () => {
 
     return () => {
       window.removeEventListener('resize', resizeCanvas);
-      renderer.stop();
+      renderer.destroy();
     };
   }, []);
 
@@ -81,14 +79,14 @@ const ProjectionWindow: React.FC = () => {
     }
 
     // Handle peer messages
-    window.electronAPI.onPeerMessage((message: any) => {
+    const unsubscribePeer = window.electronAPI.onPeerMessage((message: any) => {
       switch (message.type) {
         case PeerMessageType.SongLoaded:
           if (message.payload) {
             setState((prev) => ({
               ...prev,
               lyrics: message.payload.lyrics || [],
-              currentLineIndex: 0,
+              currentLineIndex: -1,
               lineProgress: 0,
             }));
           }
@@ -96,10 +94,22 @@ const ProjectionWindow: React.FC = () => {
 
         case PeerMessageType.PlaybackSync:
           if (message.payload) {
-            setState((prev) => ({
-              ...prev,
-              isPlaying: message.payload.isPlaying ?? prev.isPlaying,
-            }));
+            setState((prev) => {
+              const currentTime = Number(message.payload.currentTime ?? 0);
+              const currentLineIndex = getNearestLineIndex(prev.lyrics, currentTime);
+              const currentLine = currentLineIndex >= 0 ? prev.lyrics[currentLineIndex] : null;
+              const nextLine = currentLineIndex >= 0 ? prev.lyrics[currentLineIndex + 1] ?? null : null;
+              const suppliedProgress = Number(message.payload.lineProgress);
+              const lineProgress = Number.isFinite(suppliedProgress)
+                ? Math.max(0, Math.min(1, suppliedProgress))
+                : calculateLineProgress(currentTime, currentLine, nextLine);
+              return {
+                ...prev,
+                currentLineIndex,
+                lineProgress,
+                isPlaying: message.payload.isPlaying ?? prev.isPlaying,
+              };
+            });
           }
           break;
 
@@ -119,14 +129,17 @@ const ProjectionWindow: React.FC = () => {
     });
 
     // Handle style updates (from main window)
-    if (window.electronAPI.onStyleUpdated) {
-      window.electronAPI.onStyleUpdated((style: LyricsStyle) => {
+    const unsubscribeStyle = window.electronAPI.onStyleUpdated((style: LyricsStyle) => {
         setState((prev) => ({
           ...prev,
           style,
         }));
       });
-    }
+
+    return () => {
+      unsubscribePeer();
+      unsubscribeStyle();
+    };
   }, []);
 
   return (

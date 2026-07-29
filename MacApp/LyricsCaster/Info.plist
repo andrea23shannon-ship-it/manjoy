@@ -2,8 +2,37 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>民谣棠投屏助手</string>
+	<key>CFBundleDisplayName</key>
+	<string>民谣棠投屏助手</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSHumanReadableCopyright</key>
+	<string></string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AI语音校准功能需要采集调音台输入的人声音频，用于实时识别歌手演唱内容并自动校准歌词位置</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>民谣棠歌词助手需要使用本地网络来连接歌手手机，接收实时歌词数据</string>
+	<string>民谣棠投屏助手需要使用本地网络来连接歌手手机，接收实时歌词数据</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lyricscaster._tcp</string>

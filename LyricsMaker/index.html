@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>民谣棠歌词工作台</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --card: #13131a;
+    --border: #2a2a3a;
+    --primary: #6c5ce7;
+    --primary-light: #a29bfe;
+    --accent: #fd79a8;
+    --text: #e0e0e8;
+    --text-dim: #7a7a8e;
+    --success: #00b894;
+    --warning: #fdcb6e;
+    --error: #d63031;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC",
+                 "Noto Sans SC", "Helvetica Neue", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  body::before {
+    content: '';
+    position: fixed; top: -50%; left: -50%; width: 200%; height: 200%;
+    background: radial-gradient(ellipse at 30% 20%, rgba(108,92,231,0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 70% 80%, rgba(253,121,168,0.06) 0%, transparent 50%);
+    animation: bgFloat 20s ease-in-out infinite alternate; z-index: -1;
+  }
+  @keyframes bgFloat { 0%{transform:translate(0,0)} 100%{transform:translate(-5%,3%) rotate(3deg)} }
+
+  .header { text-align: center; padding: 36px 20px 16px; }
+  .header h1 {
+    font-size: 2em; font-weight: 700;
+    background: linear-gradient(135deg, var(--primary-light), var(--accent));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  }
+  .header p { color: var(--text-dim); font-size: 0.9em; margin-top: 6px; }
+  .container { max-width: 800px; margin: 0 auto; padding: 16px 20px; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px; margin-bottom: 16px;
+    transition: border-color 0.3s;
+  }
+  .card:hover { border-color: rgba(108,92,231,0.3); }
+  .card h2 { font-size: 1.05em; font-weight: 600; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .icon {
+    width: 26px; height: 26px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+
+  /* 上传区 */
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius: 12px;
+    padding: 40px 20px; text-align: center; cursor: pointer;
+    transition: all 0.3s; position: relative;
+  }
+  .upload-zone:hover, .upload-zone.dragover { border-color: var(--primary); background: rgba(108,92,231,0.05); }
+  .upload-zone .upload-icon { font-size: 42px; margin-bottom: 10px; opacity: 0.6; }
+  .upload-zone .upload-text { font-size: 1em; margin-bottom: 4px; }
+  .upload-zone .upload-hint { font-size: 0.82em; color: var(--text-dim); }
+  .upload-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  /* 文件已选 */
+  .file-selected {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; background: rgba(108,92,231,0.08);
+    border: 1px solid rgba(108,92,231,0.2); border-radius: 10px;
+  }
+  .file-selected .file-icon { font-size: 22px; }
+  .file-selected .file-info { flex: 1; }
+  .file-selected .file-name { font-size: 0.92em; font-weight: 500; }
+  .file-selected .file-size { font-size: 0.78em; color: var(--text-dim); }
+  .file-selected .file-remove {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 1.2em; padding: 4px 8px; border-radius: 6px;
+  }
+  .file-selected .file-remove:hover { color: var(--error); }
+
+  /* 选项 */
+  .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .option-group label { display: block; font-size: 0.82em; color: var(--text-dim); margin-bottom: 5px; }
+  .option-group select, .option-group input[type="text"], .option-group input[type="password"] {
+    width: 100%; padding: 9px 11px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 0.88em; outline: none;
+  }
+  .option-group select:focus, .option-group input:focus { border-color: var(--primary); }
+
+  /* 开关 */
+  .toggle-row {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 14px; padding: 10px 12px;
+    background: var(--bg); border-radius: 8px; border: 1px solid var(--border);
+  }
+  .toggle-row .toggle-info { flex: 1; }
+  .toggle-row .toggle-title { font-size: 0.9em; font-weight: 500; }
+  .toggle-row .toggle-desc { font-size: 0.78em; color: var(--text-dim); }
+  .toggle-switch {
+    width: 44px; height: 24px; background: var(--border);
+    border-radius: 12px; position: relative; cursor: pointer; transition: background 0.3s;
+  }
+  .toggle-switch.on { background: var(--primary); }
+  .toggle-switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 20px; height: 20px; background: #fff; border-radius: 50%; transition: transform 0.3s;
+  }
+  .toggle-switch.on::after { transform: translateX(20px); }
+
+  /* API Key 设置 */
+  .api-section {
+    margin-top: 12px; padding: 12px;
+    background: var(--bg); border-radius: 8px; border: 1px solid var(--border);
+  }
+  .api-section.hidden { display: none; }
+  .api-row { display: flex; gap: 8px; align-items: end; }
+  .api-row .option-group { flex: 1; }
+  .api-row .btn-save {
+    padding: 9px 16px; background: var(--primary); color: #fff;
+    border: none; border-radius: 8px; font-size: 0.85em; cursor: pointer;
+    white-space: nowrap;
+  }
+  .api-row .btn-save:hover { opacity: 0.9; }
+  .api-status { font-size: 0.78em; margin-top: 6px; }
+  .api-status.ok { color: var(--success); }
+  .api-status.no { color: var(--warning); }
+
+  /* 引擎标签 */
+  .engine-badges { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .engine-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: 6px; font-size: 0.75em; font-weight: 500;
+  }
+  .engine-badge.funasr { background: rgba(0,184,148,0.12); color: var(--success); }
+  .engine-badge.deepseek { background: rgba(108,92,231,0.12); color: var(--primary-light); }
+
+  /* 按钮 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 11px 24px; border: none; border-radius: 10px;
+    font-size: 0.95em; font-weight: 600; cursor: pointer; transition: all 0.2s; text-decoration: none;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--primary), #5a4bd1);
+    color: #fff; width: 100%; margin-top: 18px;
+  }
+  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(108,92,231,0.35); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-download {
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); padding: 10px 18px; font-size: 0.88em;
+  }
+  .btn-download:hover { border-color: var(--primary); background: rgba(108,92,231,0.1); }
+
+  /* 进度 */
+  .progress-section { display: none; text-align: center; padding: 18px 0; }
+  .progress-section.active { display: block; }
+  .spinner {
+    width: 44px; height: 44px; border: 3px solid var(--border);
+    border-top-color: var(--primary); border-radius: 50%;
+    animation: spin 0.8s linear infinite; margin: 0 auto 14px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress-text { font-size: 0.92em; color: var(--text-dim); }
+  .progress-text strong { color: var(--text); }
+
+  /* 结果 */
+  .result-section { display: none; }
+  .result-section.active { display: block; }
+  .result-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat-item {
+    text-align: center; padding: 14px 6px;
+    background: var(--bg); border-radius: 10px; border: 1px solid var(--border);
+  }
+  .stat-value { font-size: 1.3em; font-weight: 700; color: var(--primary-light); }
+  .stat-label { font-size: 0.75em; color: var(--text-dim); margin-top: 3px; }
+
+  .download-row { display: flex; gap: 10px; margin-bottom: 16px; }
+  .download-row .btn-download { flex: 1; }
+
+  /* 歌词预览 */
+  .lyrics-preview { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .lyrics-preview-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+  }
+  .lyrics-preview-header span { font-size: 0.82em; color: var(--text-dim); }
+  .tab-btns { display: flex; gap: 4px; }
+  .tab-btn {
+    padding: 3px 12px; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--text-dim); font-size: 0.78em; cursor: pointer;
+  }
+  .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .lyrics-content {
+    padding: 14px; max-height: 380px; overflow-y: auto;
+    font-family: "SF Mono", "Fira Code", "JetBrains Mono", monospace;
+    font-size: 0.83em; line-height: 1.7; white-space: pre-wrap; word-break: break-all;
+  }
+  .lyrics-content::-webkit-scrollbar { width: 5px; }
+  .lyrics-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .lyric-time { color: var(--primary-light); }
+  .lyric-text { color: var(--text); }
+  .lyric-meta { color: var(--text-dim); }
+
+  /* 歌词编辑模式 */
+  .edit-toolbar {
+    display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center;
+  }
+  .edit-toolbar .btn-edit {
+    padding: 7px 16px; border-radius: 8px; font-size: 0.85em; font-weight: 500;
+    cursor: pointer; border: 1px solid var(--border); transition: all 0.2s;
+  }
+  .btn-edit-start {
+    background: rgba(108,92,231,0.12); color: var(--primary-light); border-color: rgba(108,92,231,0.3) !important;
+  }
+  .btn-edit-start:hover { background: rgba(108,92,231,0.25); }
+  .btn-edit-save {
+    background: rgba(0,184,148,0.15); color: var(--success); border-color: rgba(0,184,148,0.3) !important;
+  }
+  .btn-edit-save:hover { background: rgba(0,184,148,0.3); }
+  .btn-edit-cancel {
+    background: rgba(214,48,49,0.1); color: var(--error); border-color: rgba(214,48,49,0.2) !important;
+  }
+  .btn-edit-cancel:hover { background: rgba(214,48,49,0.2); }
+  .btn-edit-add {
+    background: rgba(253,203,110,0.12); color: var(--warning); border-color: rgba(253,203,110,0.3) !important;
+  }
+  .btn-edit-add:hover { background: rgba(253,203,110,0.25); }
+
+  .lyric-line-edit {
+    display: flex; align-items: center; gap: 8px; padding: 4px 0;
+    border-bottom: 1px solid rgba(42,42,58,0.5);
+  }
+  .lyric-line-edit:last-child { border-bottom: none; }
+  .lyric-line-edit .edit-index {
+    font-size: 0.72em; color: var(--text-dim); min-width: 22px; text-align: right;
+  }
+  .lyric-line-edit input.edit-time {
+    width: 80px; padding: 5px 8px; background: rgba(108,92,231,0.08);
+    border: 1px solid rgba(108,92,231,0.25); border-radius: 6px;
+    color: var(--primary-light); font-family: "SF Mono", "Fira Code", monospace;
+    font-size: 0.82em; text-align: center; outline: none;
+  }
+  .lyric-line-edit input.edit-time:focus { border-color: var(--primary); }
+  .lyric-line-edit input.edit-text {
+    flex: 1; padding: 5px 8px; background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-size: 0.85em; outline: none;
+  }
+  .lyric-line-edit input.edit-text:focus { border-color: var(--primary); }
+  .lyric-line-edit .edit-del {
+    background: none; border: none; color: var(--text-dim); cursor: pointer;
+    font-size: 1em; padding: 2px 6px; border-radius: 4px; transition: color 0.2s;
+  }
+  .lyric-line-edit .edit-del:hover { color: var(--error); }
+  .lyrics-content.editing { max-height: 500px; }
+
+  /* 导航 */
+  .nav-btn {
+    padding: 6px 20px; border: 1px solid var(--border); border-radius: 8px;
+    background: transparent; color: var(--text-dim); font-size: 0.88em;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .nav-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .nav-btn:hover:not(.active) { border-color: var(--primary); color: var(--text); }
+
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* 歌词下载 */
+  .dl-search-box { display: flex; gap: 8px; margin-bottom: 16px; }
+  .dl-search-box input {
+    flex: 1; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+    background: rgba(255,255,255,0.04); color: var(--text); font-size: 0.95em; outline: none;
+  }
+  .dl-search-box input:focus { border-color: var(--primary); }
+  .dl-search-box button {
+    padding: 10px 20px; border: none; border-radius: 10px;
+    background: var(--primary); color: #fff; font-size: 0.9em; cursor: pointer;
+    white-space: nowrap;
+  }
+  .dl-search-box button:hover { opacity: 0.85; }
+  .dl-search-box button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .dl-result-item {
+    display: flex; align-items: center; padding: 10px 12px; border-radius: 10px;
+    cursor: pointer; transition: background 0.2s; gap: 12px;
+  }
+  .dl-result-item:hover { background: rgba(108,92,231,0.08); }
+  .dl-result-item .dl-src {
+    font-size: 0.7em; padding: 2px 8px; border-radius: 4px; white-space: nowrap;
+  }
+  .dl-src-qq { background: rgba(0,184,148,0.15); color: var(--success); }
+  .dl-src-netease { background: rgba(214,48,49,0.15); color: #e17055; }
+  .dl-result-info { flex: 1; min-width: 0; pointer-events: none; }
+  .dl-src { pointer-events: none; }
+  .dl-result-title { font-size: 0.92em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl-result-meta { font-size: 0.78em; color: var(--text-dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl-preview {
+    margin-top: 16px; background: rgba(0,0,0,0.3); border-radius: 12px;
+    padding: 16px; max-height: 420px; overflow-y: auto;
+  }
+  .dl-preview-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .dl-preview-title { font-size: 1.05em; font-weight: 600; }
+  .dl-preview-actions { display: flex; gap: 6px; }
+  .dl-preview-actions button {
+    padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px;
+    background: transparent; color: var(--text-dim); font-size: 0.8em; cursor: pointer;
+  }
+  .dl-preview-actions button:hover { border-color: var(--primary); color: var(--text); }
+  .dl-preview-actions .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .dl-preview-actions .btn-primary:hover { opacity: 0.85; }
+  .dl-preview-actions .btn-success { background: rgba(0,184,148,0.15); color: var(--success); border-color: rgba(0,184,148,0.3); }
+  .dl-lyric-line {
+    padding: 4px 0; font-size: 0.88em; line-height: 1.6;
+  }
+  .dl-lyric-time { color: var(--primary-light); font-size: 0.78em; margin-right: 8px; font-family: monospace; }
+  .dl-lyric-trans { color: var(--text-dim); font-size: 0.82em; margin-left: 28px; }
+  .dl-edit-row {
+    display: flex; gap: 6px; align-items: center; margin-bottom: 4px;
+  }
+  .dl-edit-row input.dl-edit-time {
+    width: 80px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: rgba(255,255,255,0.04); color: var(--primary-light); font-family: monospace; font-size: 0.82em;
+  }
+  .dl-edit-row input.dl-edit-text {
+    flex: 1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: rgba(255,255,255,0.04); color: var(--text); font-size: 0.88em;
+  }
+  .dl-edit-row input.dl-edit-trans {
+    flex: 1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: rgba(255,255,255,0.04); color: var(--text-dim); font-size: 0.82em;
+  }
+  .dl-edit-row .dl-edit-del {
+    background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 1em; padding: 4px;
+  }
+  .dl-edit-row .dl-edit-del:hover { color: var(--error); }
+  .dl-status { font-size: 0.82em; margin-top: 8px; }
+
+  /* 歌词库 */
+  .lib-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .lib-header .lib-count { font-size: 0.82em; color: var(--text-dim); }
+  .lib-search {
+    flex: 1; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 0.88em; outline: none;
+  }
+  .lib-search:focus { border-color: var(--primary); }
+  .lib-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    transition: background 0.2s;
+  }
+  .lib-item:hover { background: rgba(108,92,231,0.05); }
+  .lib-item .lib-icon {
+    width: 38px; height: 38px; border-radius: 8px;
+    background: rgba(108,92,231,0.1); display: flex; align-items: center;
+    justify-content: center; font-size: 16px; flex-shrink: 0;
+  }
+  .lib-item .lib-info { flex: 1; min-width: 0; }
+  .lib-item .lib-title { font-size: 0.92em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-item .lib-meta { font-size: 0.78em; color: var(--text-dim); }
+  .lib-item .lib-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .lib-item .lib-actions button {
+    padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--text-dim); font-size: 0.75em; cursor: pointer;
+  }
+  .lib-item .lib-actions button:hover { border-color: var(--primary); color: var(--text); }
+  .lib-item .lib-actions button.sync-mac {
+    background: rgba(0,184,148,0.1); border-color: rgba(0,184,148,0.3); color: var(--success);
+  }
+  .lib-item .lib-actions button.sync-mac:hover { background: rgba(0,184,148,0.2); border-color: var(--success); }
+  .lib-item .lib-actions button.synced {
+    background: transparent; border-color: var(--border); color: var(--text-dim); cursor: default; opacity: 0.7;
+  }
+  .lib-item .lib-actions button.del:hover { border-color: var(--error); color: var(--error); }
+  .lib-empty { text-align: center; padding: 40px 20px; color: var(--text-dim); }
+
+  /* 云端管理 */
+  .cloud-server-tag {
+    display: inline-block; font-size: 0.6em; font-weight: 400;
+    padding: 2px 10px; border-radius: 10px; margin-left: 8px; vertical-align: middle;
+    background: rgba(0,184,148,0.12); color: var(--success); border: 1px solid rgba(0,184,148,0.25);
+  }
+  .cloud-status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+  .cloud-status-dot.online { background: var(--success); box-shadow: 0 0 6px var(--success); }
+  .cloud-status-dot.offline { background: var(--error); box-shadow: 0 0 6px var(--error); }
+  .cloud-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    transition: background 0.2s;
+    cursor: grab;
+  }
+  .cloud-item:hover { background: rgba(0,184,148,0.05); }
+  .cloud-item.dragging { opacity: 0.4; background: rgba(108,92,231,0.1); }
+  .cloud-item.drag-over { border-top: 2px solid var(--primary); margin-top: -2px; }
+  .cloud-item .drag-handle { cursor: grab; color: var(--text-dim); font-size: 14px; flex-shrink: 0; user-select: none; padding: 0 2px; }
+  .cloud-item .cloud-icon {
+    width: 38px; height: 38px; border-radius: 8px;
+    background: rgba(0,184,148,0.1); display: flex; align-items: center;
+    justify-content: center; font-size: 16px; flex-shrink: 0;
+  }
+  .cloud-item .lib-info { flex: 1; min-width: 0; }
+  .cloud-item .lib-title { font-size: 0.92em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cloud-item .lib-meta { font-size: 0.78em; color: var(--text-dim); }
+  .cloud-item .lib-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .cloud-item .lib-actions button {
+    padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--text-dim); font-size: 0.75em; cursor: pointer;
+  }
+  .cloud-item .lib-actions button:hover { border-color: var(--primary); color: var(--text); }
+  .cloud-item .lib-actions button.cloud-dl {
+    background: rgba(108,92,231,0.1); border-color: rgba(108,92,231,0.3); color: var(--primary-light);
+  }
+  .cloud-item .lib-actions button.cloud-dl:hover { background: rgba(108,92,231,0.2); }
+  .cloud-item .lib-actions button.del:hover { border-color: var(--error); color: var(--error); }
+
+  /* 极简制作模式 */
+  #makerPage { max-width: 720px; margin: 0 auto; }
+  #makerPage .card {
+    border-radius: 8px; padding: 22px; margin-bottom: 12px;
+    background: #111219; border-color: #292b35;
+  }
+  #makerPage .card:hover { border-color: #343744; }
+  .maker-heading {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; margin-bottom: 16px;
+  }
+  .maker-heading h2 { margin: 0; font-size: 1.05em; letter-spacing: 0; }
+  .service-badge {
+    display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
+    color: #9da3b3; font-size: 0.78em;
+  }
+  .service-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: #6b7280;
+  }
+  .service-badge.ready { color: #72d7ae; }
+  .service-badge.ready .service-dot { background: #35c78a; box-shadow: 0 0 0 3px rgba(53,199,138,0.12); }
+  .service-badge.warning { color: #f4c66d; }
+  .service-badge.warning .service-dot { background: #e7ad43; }
+  #makerPage .upload-zone {
+    border-width: 1px; border-radius: 8px; padding: 34px 20px;
+    background: #0c0d12;
+  }
+  #makerPage .upload-zone:hover,
+  #makerPage .upload-zone.dragover { border-color: #4f7cf3; background: rgba(79,124,243,0.06); }
+  #makerPage .upload-zone .upload-icon {
+    display: grid; place-items: center; width: 42px; height: 42px;
+    margin: 0 auto 12px; border-radius: 50%; background: rgba(79,124,243,0.12);
+    color: #83a5ff; font-size: 22px; opacity: 1;
+  }
+  #makerPage .upload-zone .upload-text { font-weight: 600; }
+  #makerPage .file-selected {
+    border-radius: 8px; background: rgba(79,124,243,0.07);
+    border-color: rgba(79,124,243,0.22); padding: 14px;
+  }
+  .simple-controls {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px; margin-top: 14px;
+  }
+  .simple-controls .option-group,
+  .mode-summary {
+    min-height: 62px; padding: 10px 12px; border: 1px solid #292b35;
+    border-radius: 8px; background: #0c0d12;
+  }
+  .simple-controls .option-group label { margin-bottom: 4px; }
+  .simple-controls .option-group select {
+    padding: 0; border: 0; background: transparent; font-size: 0.92em; font-weight: 600;
+  }
+  .mode-summary { display: flex; align-items: center; gap: 10px; }
+  .mode-summary-icon {
+    display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0;
+    border-radius: 7px; color: #72d7ae; background: rgba(53,199,138,0.1);
+    font-weight: 700;
+  }
+  .mode-summary strong { display: block; font-size: 0.86em; }
+  .mode-summary span:last-child { display: block; margin-top: 2px; color: var(--text-dim); font-size: 0.75em; }
+  .advanced-settings { margin-top: 12px; border-top: 1px solid #292b35; }
+  .advanced-settings summary {
+    display: flex; align-items: center; justify-content: space-between;
+    min-height: 44px; color: #9298a8; font-size: 0.84em; cursor: pointer;
+    list-style: none; user-select: none;
+  }
+  .advanced-settings summary::-webkit-details-marker { display: none; }
+  .advanced-settings summary::after { content: '\2304'; font-size: 1.1em; transition: transform 0.2s ease; }
+  .advanced-settings[open] summary::after { transform: rotate(180deg); }
+  .advanced-body { padding: 4px 0 2px; }
+  .advanced-section-title {
+    margin: 16px 0 8px; color: #c5c9d3; font-size: 0.78em; font-weight: 600;
+  }
+  #makerPage .advanced-body .options-grid { margin-top: 0; }
+  #makerPage .advanced-body .toggle-row,
+  #makerPage .advanced-body .api-section {
+    background: #0c0d12; border-color: #292b35; border-radius: 8px;
+  }
+  #makerPage .advanced-body .api-section { margin-top: 10px; }
+  #makerPage .advanced-body .toggle-row { margin-top: 10px; }
+  #makerPage .btn-primary {
+    min-height: 46px; border-radius: 8px; background: #4f7cf3;
+    box-shadow: none; letter-spacing: 0;
+  }
+  #makerPage .btn-primary:hover:not(:disabled) {
+    transform: none; background: #628cff; box-shadow: 0 5px 18px rgba(79,124,243,0.22);
+  }
+  .progress-layout { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 20px 0; }
+  #makerPage .progress-layout .spinner { width: 34px; height: 34px; margin: 0; border-top-color: #4f7cf3; }
+  .progress-copy { min-width: 0; text-align: left; }
+  .progress-copy strong { display: block; margin-bottom: 4px; }
+  .progress-copy .progress-file { color: #aeb3c0; font-size: 0.82em; overflow-wrap: anywhere; }
+  .progress-copy .progress-text { margin-top: 4px; font-size: 0.8em; }
+  .result-complete {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 14px;
+  }
+  .result-check {
+    display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0;
+    border-radius: 50%; background: rgba(53,199,138,0.12); color: #72d7ae;
+    font-size: 1.05em; font-weight: 700;
+  }
+  .result-complete h2 { margin: 0 0 3px; font-size: 1.05em; }
+  .result-meta { color: var(--text-dim); font-size: 0.8em; }
+  .result-engine-hidden { display: none; }
+  .result-actions {
+    display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
+    gap: 8px; align-items: start; margin-bottom: 14px;
+  }
+  .result-actions .btn { width: 100%; min-height: 42px; margin: 0; border-radius: 8px; padding: 9px 14px; }
+  .result-actions .add-to-library { min-width: 0; }
+  .result-actions .btn-save-library { background: #35a878; color: #fff; }
+  .result-actions .btn-save-library:hover { background: #3dba86; }
+  .result-actions .btn-json { width: 48px; padding-left: 8px; padding-right: 8px; }
+  .result-actions #addToLibStatus { margin-top: 6px !important; }
+  #makerPage .lyrics-preview { border-radius: 8px; background: #0c0d12; }
+  #makerPage .lyrics-preview-header { min-height: 44px; }
+  #makerPage .edit-toolbar { padding: 10px 14px; margin: 0; border-bottom: 1px solid var(--border); }
+  #makerPage .tab-btn,
+  #makerPage .edit-toolbar .btn-edit { border-radius: 6px; }
+  #makerPage .reset-action {
+    margin-top: 12px; background: transparent; border: 1px solid #292b35;
+    color: #aeb3c0;
+  }
+  #makerPage .reset-action:hover:not(:disabled) { background: #171922; border-color: #3a3d49; box-shadow: none; }
+
+  .footer { text-align: center; padding: 24px 20px; color: var(--text-dim); font-size: 0.78em; }
+
+  .fade-in { animation: fadeIn 0.4s ease-out; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+  @media (max-width: 600px) {
+    .header h1 { font-size: 1.5em; }
+    .options-grid { grid-template-columns: 1fr; }
+    .result-stats { grid-template-columns: repeat(2, 1fr); }
+    .download-row { flex-direction: column; }
+    #makerPage .card { padding: 16px; }
+    .maker-heading { align-items: flex-start; }
+    .simple-controls { grid-template-columns: 1fr; }
+    .result-actions { grid-template-columns: 1fr 1fr; }
+    .result-actions .add-to-library { grid-column: 1 / -1; }
+    .result-actions .btn-json { width: 100%; }
+    .api-row { align-items: stretch; flex-direction: column; }
+    .api-row .btn-save { min-height: 40px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>民谣棠歌词工作台</h1>
+  <div class="nav-tabs" style="margin-top:14px;display:flex;gap:6px;justify-content:center;">
+    <button class="nav-btn active" data-page="maker" onclick="switchPage('maker')" title="制作歌词">&#127925; 制作</button>
+    <button class="nav-btn" data-page="download" onclick="switchPage('download')" title="歌词下载">&#128269; 下载</button>
+    <button class="nav-btn" data-page="library" onclick="switchPage('library')">&#128218; 歌词库</button>
+    <button class="nav-btn" data-page="cloud" onclick="switchPage('cloud')" title="云端管理">&#9729;&#65039; 云端</button>
+  </div>
+</div>
+
+<div class="container">
+
+<!-- ===== 歌词下载页面 ===== -->
+<div class="page" id="downloadPage">
+  <div class="card">
+    <h2>
+      <span class="icon" style="background:rgba(108,92,231,0.15);color:var(--primary-light)">&#128269;</span>
+      歌词下载
+      <span style="font-size:0.7em;color:var(--text-dim);font-weight:400;margin-left:8px;">QQ音乐 + 网易云</span>
+    </h2>
+    <div class="dl-search-box">
+      <input type="text" id="dlSearchInput" placeholder="输入歌名或歌手搜索歌词..." onkeydown="if(event.key==='Enter')dlSearch()">
+      <button id="dlSearchBtn" onclick="dlSearch()">&#128269; 搜索</button>
+    </div>
+    <div id="dlResults"></div>
+    <div id="dlPreview"></div>
+    <div id="dlStatus" class="dl-status"></div>
+  </div>
+</div>
+
+<!-- ===== 歌词库页面 ===== -->
+<div class="page" id="libraryPage">
+  <div class="card">
+    <h2>
+      <span class="icon" style="background:rgba(108,92,231,0.15);color:var(--primary-light)">&#128218;</span>
+      歌词库
+    </h2>
+    <div class="lib-header">
+      <input class="lib-search" id="libSearch" placeholder="搜索歌曲名或歌手..." oninput="filterLibrary()">
+      <button class="btn-download" onclick="loadLibrary()" style="padding:8px 14px;font-size:0.82em;">&#128260; 刷新</button>
+      <button class="btn-download" onclick="document.getElementById('localLrcInput').click()" style="padding:8px 14px;font-size:0.82em;border-color:rgba(162,155,254,0.4);color:var(--primary-light);">&#128228; 上传歌词</button>
+      <input type="file" id="localLrcInput" accept=".lrc,.json" multiple style="display:none" onchange="uploadLocalLyrics(this)">
+    </div>
+    <div id="uploadLocalStatus" style="font-size:0.82em;margin-bottom:10px;display:none;"></div>
+    <div id="libList"></div>
+    <div style="margin-top:12px;font-size:0.78em;color:var(--text-dim);" id="libInfo"></div>
+  </div>
+</div>
+
+<!-- ===== 云端管理页面 ===== -->
+<div class="page" id="cloudPage">
+  <div class="card">
+    <h2>
+      <span class="icon" style="background:rgba(0,184,148,0.15);color:var(--success)">&#9729;&#65039;</span>
+      云端歌词库
+      <span class="cloud-server-tag" id="cloudServerTag">120.25.174.142:9090</span>
+    </h2>
+    <div class="lib-header">
+      <input class="lib-search" id="cloudSearch" placeholder="搜索云端歌曲..." oninput="filterCloudLibrary()">
+      <button class="btn-download" onclick="loadCloudLibrary()" style="padding:8px 14px;font-size:0.82em;">&#128260; 刷新</button>
+    </div>
+    <div id="cloudConnStatus" style="font-size:0.82em;margin-bottom:10px;display:none;"></div>
+    <div id="cloudList"></div>
+    <div style="margin-top:12px;font-size:0.78em;color:var(--text-dim);" id="cloudInfo"></div>
+  </div>
+</div>
+
+<!-- ===== 制作歌词页面 ===== -->
+<div class="page active" id="makerPage">
+
+  <div class="card" id="uploadCard">
+    <div class="maker-heading">
+      <h2>上传歌曲</h2>
+      <div class="service-badge" id="serviceBadge">
+        <span class="service-dot"></span>
+        <span id="serviceBadgeText">正在检查服务</span>
+      </div>
+    </div>
+
+    <div class="upload-zone" id="uploadZone">
+      <div class="upload-icon">&#9835;</div>
+      <div class="upload-text">选择歌曲文件</div>
+      <div class="upload-hint">MP3、WAV、FLAC、M4A、AAC、OGG</div>
+      <input type="file" id="fileInput" accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,.wma,.opus,.mp4,.webm">
+    </div>
+
+    <div class="file-selected" id="fileInfo" style="display:none">
+      <span class="file-icon">&#9835;</span>
+      <div class="file-info">
+        <div class="file-name" id="fileName"></div>
+        <div class="file-size" id="fileSize"></div>
+      </div>
+      <button class="file-remove" id="fileRemove" aria-label="移除文件" title="移除文件">&times;</button>
+    </div>
+
+    <div class="simple-controls">
+      <div class="option-group">
+        <label for="langSelect">歌曲语言</label>
+        <select id="langSelect">
+          <option value="zh" selected>中文普通话</option>
+          <option value="yue">粤语</option>
+          <option value="en">英语</option>
+          <option value="ja">日语</option>
+          <option value="ko">韩语</option>
+          <option value="auto">自动检测</option>
+        </select>
+      </div>
+      <div class="mode-summary">
+        <span class="mode-summary-icon">AI</span>
+        <div>
+          <strong>智能制作</strong>
+          <span id="modeSummaryText">云端识别 · AI 校正</span>
+        </div>
+      </div>
+    </div>
+
+    <details class="advanced-settings" id="advancedSettings">
+      <summary>高级设置</summary>
+      <div class="advanced-body">
+        <div class="advanced-section-title">识别方式</div>
+        <div class="options-grid">
+          <div class="option-group">
+            <label for="engineSelect">识别引擎</label>
+            <select id="engineSelect">
+              <option value="dashscope" selected>阿里云百炼（推荐）</option>
+              <option value="whisper">Whisper 本地识别</option>
+              <option value="funasr">FunASR 本地识别</option>
+            </select>
+          </div>
+          <div class="option-group" id="whisperOptions">
+            <label for="modelSelect">Whisper 模型</label>
+            <select id="modelSelect">
+              <option value="medium" selected>medium（推荐）</option>
+              <option value="large-v3">large-v3（最准确）</option>
+              <option value="small">small（较快）</option>
+              <option value="base">base（最快）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toggle-row" id="vocalSepToggle" style="display:none;">
+          <div class="toggle-info">
+            <div class="toggle-title">人声分离</div>
+            <div class="toggle-desc">本地识别时去除伴奏</div>
+          </div>
+          <div class="toggle-switch on" id="vocalSepSwitch" role="switch" aria-checked="true" tabindex="0"></div>
+        </div>
+
+        <div class="toggle-row" id="llmToggle">
+          <div class="toggle-info">
+            <div class="toggle-title">AI 歌词校正</div>
+            <div class="toggle-desc">自动修正识别错误</div>
+          </div>
+          <div class="toggle-switch on" id="llmSwitch" role="switch" aria-checked="true" tabindex="0"></div>
+        </div>
+
+        <div class="advanced-section-title">系统配置</div>
+        <div class="api-section" id="dashscopeSection">
+          <div style="font-size:0.85em;font-weight:600;margin-bottom:8px;color:#83a5ff;">阿里云百炼语音识别</div>
+          <div class="api-row">
+            <div class="option-group" style="flex:1">
+              <label for="dashscopeKeyInput">DashScope API Key</label>
+              <input type="password" id="dashscopeKeyInput" placeholder="sk-...">
+            </div>
+            <button class="btn-save" id="saveDashscopeBtn">保存</button>
+          </div>
+          <div class="api-status" id="dashscopeStatus"></div>
+        </div>
+
+        <div class="api-section" id="apiSection">
+          <div style="font-size:0.85em;font-weight:600;margin-bottom:8px;color:#72d7ae;">DeepSeek 歌词校正</div>
+          <div class="api-row">
+            <div class="option-group" style="flex:2">
+              <label for="apiKeyInput">DeepSeek API Key</label>
+              <input type="password" id="apiKeyInput" placeholder="sk-...">
+            </div>
+            <div class="option-group" style="flex:2">
+              <label for="llmModelSelect">校正模型</label>
+              <select id="llmModelSelect">
+                <option value="deepseek-reasoner" selected>Reasoner（最准确）</option>
+                <option value="deepseek-chat">Chat（速度优先）</option>
+              </select>
+            </div>
+            <button class="btn-save" id="saveApiBtn">保存</button>
+          </div>
+          <div class="api-row" style="margin-top:8px;">
+            <div class="option-group" style="flex:1">
+              <label for="apiUrlInput">API 地址</label>
+              <input type="text" id="apiUrlInput" placeholder="https://api.deepseek.com/v1/chat/completions">
+            </div>
+          </div>
+          <div class="api-status" id="apiStatus"></div>
+        </div>
+      </div>
+    </details>
+
+    <button class="btn btn-primary" id="startBtn" disabled>开始制作歌词</button>
+  </div>
+
+  <div class="card progress-section" id="progressSection">
+    <div class="progress-layout">
+      <div class="spinner"></div>
+      <div class="progress-copy">
+        <strong>正在制作歌词</strong>
+        <div class="progress-file" id="progressFileName"></div>
+        <div class="progress-text" id="progressText">准备中...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card result-section" id="resultSection">
+    <div class="result-complete">
+      <div class="result-check">&#10003;</div>
+      <div>
+        <h2>歌词制作完成</h2>
+        <div class="result-meta">
+          <span id="statLines">-</span> 行 · <span id="statDuration">-</span> · <span id="statLang">-</span>
+          <span class="result-engine-hidden" id="statEngine">-</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="pipelineBadges" style="margin-bottom:12px;display:flex;gap:6px;flex-wrap:wrap;">
+      <span class="engine-badge" id="vocalBadge" style="display:none;background:rgba(79,124,243,0.1);color:#83a5ff;">已人声分离</span>
+      <span class="engine-badge" id="llmBadge" style="display:none;background:rgba(53,199,138,0.1);color:#72d7ae;">已完成 AI 校正</span>
+    </div>
+
+    <div class="result-actions">
+      <div class="add-to-library" id="addToLibSection">
+        <button class="btn btn-save-library" id="addToLibBtn" onclick="addToLibrary()">保存到歌词库</button>
+        <div id="addToLibStatus" style="font-size:0.78em;display:none;"></div>
+      </div>
+      <a class="btn btn-download" id="downloadLRC">下载 LRC</a>
+      <a class="btn btn-download btn-json" id="downloadJSON" title="下载 JSON">JSON</a>
+    </div>
+
+    <div class="lyrics-preview">
+      <div class="lyrics-preview-header">
+        <span>歌词内容</span>
+        <div class="tab-btns">
+          <button class="tab-btn active" data-tab="lrc">LRC</button>
+          <button class="tab-btn" data-tab="json">JSON</button>
+        </div>
+      </div>
+      <div class="edit-toolbar" id="editToolbar">
+        <button class="btn-edit btn-edit-start" id="editStartBtn" onclick="startEditLyrics()">编辑歌词</button>
+        <button class="btn-edit btn-edit-save" id="editSaveBtn" style="display:none" onclick="saveEditLyrics()">保存修改</button>
+        <button class="btn-edit btn-edit-cancel" id="editCancelBtn" style="display:none" onclick="cancelEditLyrics()">取消</button>
+        <button class="btn-edit btn-edit-add" id="editAddBtn" style="display:none" onclick="addEditLine()">添加一行</button>
+      </div>
+      <div class="lyrics-content" id="lyricsContent"></div>
+    </div>
+
+    <button class="btn btn-primary reset-action" id="resetBtn">制作下一首</button>
+  </div>
+</div>
+</div> <!-- end makerPage -->
+
+<div class="footer">
+  民谣棠歌词工作台
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let selectedFile = null, currentTaskId = null, pollTimer = null, resultData = null;
+let vocalSepEnabled = true, llmEnabled = true, serviceConfig = null;
+
+function updateServiceBadge() {
+  const badge = $('serviceBadge');
+  const text = $('serviceBadgeText');
+  if (!badge || !text) return;
+  badge.classList.remove('ready', 'warning');
+  if (!serviceConfig) {
+    text.textContent = '服务状态未知';
+    return;
+  }
+  const engine = $('engineSelect').value;
+  if (engine !== 'dashscope') {
+    badge.classList.add('ready');
+    text.textContent = '本地识别模式';
+    return;
+  }
+  if (!serviceConfig.has_dashscope_key) {
+    badge.classList.add('warning');
+    text.textContent = '语音服务未配置';
+    return;
+  }
+  if (llmEnabled && !serviceConfig.has_key) {
+    badge.classList.add('warning');
+    text.textContent = 'AI 校正未配置';
+    return;
+  }
+  badge.classList.add('ready');
+  text.textContent = '服务已就绪';
+}
+
+function updateModeSummary() {
+  const engine = $('engineSelect').value;
+  const engineName = engine === 'dashscope' ? '云端识别' : '本地识别';
+  $('modeSummaryText').textContent = llmEnabled ? `${engineName} · AI 校正` : engineName;
+  updateServiceBadge();
+}
+
+// ── 初始化：加载配置 ──
+fetch('/api/config').then(r => r.json()).then(cfg => {
+  serviceConfig = cfg;
+  // DeepSeek 配置
+  if (cfg.has_key) {
+    $('apiStatus').textContent = '\u2713 API Key 已配置';
+    $('apiStatus').className = 'api-status ok';
+    $('apiKeyInput').placeholder = cfg.deepseek_api_key || 'sk-****';
+  } else {
+    $('apiStatus').innerHTML = '\u26a0 未配置 API Key，LLM 校正功能将不可用';
+    $('apiStatus').className = 'api-status no';
+  }
+  if (cfg.llm_api_url) $('apiUrlInput').placeholder = cfg.llm_api_url;
+  if (cfg.llm_model) $('llmModelSelect').value = cfg.llm_model;
+  // DashScope 配置
+  if (cfg.has_dashscope_key) {
+    $('dashscopeStatus').textContent = '\u2713 API Key 已配置';
+    $('dashscopeStatus').className = 'api-status ok';
+    $('dashscopeKeyInput').placeholder = cfg.dashscope_api_key || 'sk-****';
+  } else {
+    $('dashscopeStatus').innerHTML = '\u26a0 未配置百炼 API Key，阿里云语音识别不可用';
+    $('dashscopeStatus').className = 'api-status no';
+  }
+  updateModeSummary();
+}).catch(() => {
+  $('serviceBadge').classList.add('warning');
+  $('serviceBadgeText').textContent = '服务检查失败';
+});
+
+// ── 引擎切换 ──
+function updateEngineUI() {
+  const engine = $('engineSelect').value;
+  $('whisperOptions').style.display = engine === 'whisper' ? '' : 'none';
+  // DashScope 云端识别不需要本地人声分离
+  $('vocalSepToggle').style.display = (engine === 'whisper' || engine === 'funasr') ? '' : 'none';
+  // DashScope 配置区域
+  $('dashscopeSection').style.display = engine === 'dashscope' ? '' : 'none';
+  updateModeSummary();
+}
+$('engineSelect').addEventListener('change', updateEngineUI);
+updateEngineUI();
+
+// ── 人声分离开关 ──
+$('vocalSepSwitch').addEventListener('click', () => {
+  vocalSepEnabled = !vocalSepEnabled;
+  $('vocalSepSwitch').classList.toggle('on', vocalSepEnabled);
+  $('vocalSepSwitch').setAttribute('aria-checked', String(vocalSepEnabled));
+});
+
+// ── LLM 开关 ──
+$('llmSwitch').addEventListener('click', () => {
+  llmEnabled = !llmEnabled;
+  $('llmSwitch').classList.toggle('on', llmEnabled);
+  $('llmSwitch').setAttribute('aria-checked', String(llmEnabled));
+  $('apiSection').classList.toggle('hidden', !llmEnabled);
+  updateModeSummary();
+});
+
+[$('vocalSepSwitch'), $('llmSwitch')].forEach(control => {
+  control.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      control.click();
+    }
+  });
+});
+
+// ── 保存 DashScope API Key ──
+$('saveDashscopeBtn').addEventListener('click', () => {
+  const key = $('dashscopeKeyInput').value.trim();
+  if (!key) { alert('请输入百炼 API Key'); return; }
+  fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ dashscope_api_key: key })
+  }).then(r => r.json()).then(() => {
+    $('dashscopeStatus').textContent = '\u2713 已保存';
+    $('dashscopeStatus').className = 'api-status ok';
+    $('dashscopeKeyInput').value = '';
+    $('dashscopeKeyInput').placeholder = key.substring(0,4) + '****' + key.slice(-4);
+    serviceConfig = {...(serviceConfig || {}), has_dashscope_key: true};
+    updateServiceBadge();
+  }).catch(e => alert('保存失败: ' + e));
+});
+
+// ── 保存 DeepSeek API Key ──
+$('saveApiBtn').addEventListener('click', () => {
+  const key = $('apiKeyInput').value.trim();
+  const url = $('apiUrlInput').value.trim();
+  const model = $('llmModelSelect').value;
+  if (!key) { alert('请输入 API Key'); return; }
+  fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ deepseek_api_key: key, llm_api_url: url || undefined, llm_model: model })
+  }).then(r => r.json()).then(() => {
+    $('apiStatus').innerHTML = '\u2713 已保存（模型: ' + model + '）';
+    $('apiStatus').className = 'api-status ok';
+    $('apiKeyInput').value = '';
+    $('apiKeyInput').placeholder = key.substring(0,4) + '****' + key.slice(-4);
+    serviceConfig = {...(serviceConfig || {}), has_key: true};
+    updateServiceBadge();
+  }).catch(e => alert('保存失败: ' + e));
+});
+
+// ── 文件选择 ──
+$('fileInput').addEventListener('change', e => { if (e.target.files.length) selectFile(e.target.files[0]); });
+$('uploadZone').addEventListener('dragover', e => { e.preventDefault(); $('uploadZone').classList.add('dragover'); });
+$('uploadZone').addEventListener('dragleave', () => $('uploadZone').classList.remove('dragover'));
+$('uploadZone').addEventListener('drop', e => {
+  e.preventDefault(); $('uploadZone').classList.remove('dragover');
+  if (e.dataTransfer.files.length) selectFile(e.dataTransfer.files[0]);
+});
+
+function selectFile(file) {
+  selectedFile = file;
+  $('fileName').textContent = file.name;
+  $('fileSize').textContent = formatSize(file.size);
+  $('uploadZone').style.display = 'none';
+  $('fileInfo').style.display = 'flex';
+  $('startBtn').disabled = false;
+}
+
+$('fileRemove').addEventListener('click', () => {
+  selectedFile = null; $('fileInput').value = '';
+  $('uploadZone').style.display = ''; $('fileInfo').style.display = 'none';
+  $('startBtn').disabled = true;
+});
+
+function formatSize(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  return (b/1048576).toFixed(1) + ' MB';
+}
+
+// ── 开始识别 ──
+$('startBtn').addEventListener('click', async () => {
+  if (!selectedFile) return;
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+  fd.append('engine', $('engineSelect').value);
+  fd.append('model', $('modelSelect').value);
+  fd.append('language', $('langSelect').value);
+  fd.append('use_llm', llmEnabled ? 'true' : 'false');
+  fd.append('use_vocal_sep', vocalSepEnabled ? 'true' : 'false');
+
+  $('startBtn').disabled = true;
+  $('startBtn').textContent = '正在上传...';
+
+  try {
+    const resp = await fetch('/api/upload', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (data.error) { alert(data.error); resetBtn(); return; }
+    currentTaskId = data.task_id;
+    $('progressFileName').textContent = data.filename;
+    showProgress(); startPolling();
+  } catch (e) { alert('上传失败: ' + e.message); resetBtn(); }
+});
+
+function resetBtn() {
+  $('startBtn').disabled = false;
+  $('startBtn').textContent = '开始制作歌词';
+}
+
+// ── 轮询 ──
+function startPolling() {
+  pollTimer = setInterval(async () => {
+    try {
+      const resp = await fetch(`/api/status/${currentTaskId}`);
+      const data = await resp.json();
+      $('progressText').textContent = data.progress || '处理中...';
+      if (data.status === 'completed') { clearInterval(pollTimer); resultData = data.result; showResult(data.result); }
+      else if (data.status === 'error') { clearInterval(pollTimer); alert('识别失败: ' + (data.error||'未知错误')); resetUI(); }
+    } catch (e) { console.error(e); }
+  }, 1500);
+}
+
+function showProgress() {
+  $('uploadCard').style.display = 'none';
+  $('progressSection').classList.add('active');
+  $('resultSection').classList.remove('active');
+}
+
+function showResult(r) {
+  $('progressSection').classList.remove('active');
+  $('resultSection').classList.add('active', 'fade-in');
+  $('statLines').textContent = r.total_lines;
+  $('statDuration').textContent = fmtDur(r.duration);
+  $('statLang').textContent = langName(r.language);
+  $('statEngine').textContent = r.engine;
+  $('vocalBadge').style.display = r.vocal_separated ? '' : 'none';
+  $('llmBadge').style.display = r.llm_corrected ? '' : 'none';
+  $('downloadLRC').href = `/api/download/${r.lrc_file}`;
+  $('downloadJSON').href = `/api/download/${r.json_file}`;
+  renderLrc(r.segments);
+}
+
+function renderLrc(segs) {
+  const c = $('lyricsContent'); c.innerHTML = '';
+  segs.forEach(s => {
+    const d = document.createElement('div'); d.className = 'lyric-line';
+    d.innerHTML = `<span class="lyric-time">${fmtLrc(s.start)}</span> <span class="lyric-text">${esc(s.text)}</span>`;
+    c.appendChild(d);
+  });
+}
+
+function renderJson(segs) {
+  const obj = segs.map(s => ({time: Math.round(s.start*100)/100, text: s.text}));
+  $('lyricsContent').innerHTML = `<span class="lyric-meta">${esc(JSON.stringify(obj,null,2))}</span>`;
+}
+
+document.querySelectorAll('.tab-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    if (resultData) { b.dataset.tab==='lrc' ? renderLrc(resultData.segments) : renderJson(resultData.segments); }
+  });
+});
+
+$('resetBtn').addEventListener('click', resetUI);
+
+function resetUI() {
+  clearInterval(pollTimer); selectedFile = null; currentTaskId = null; resultData = null;
+  $('fileInput').value = '';
+  $('uploadCard').style.display = ''; $('uploadZone').style.display = '';
+  $('fileInfo').style.display = 'none';
+  $('startBtn').disabled = true; $('startBtn').textContent = '开始制作歌词';
+  $('progressSection').classList.remove('active');
+  $('resultSection').classList.remove('active','fade-in');
+  $('advancedSettings').open = false;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'lrc'));
+  // 重置添加到歌词库按钮
+  $('addToLibSection').innerHTML = `
+    <button class="btn btn-save-library" id="addToLibBtn" onclick="addToLibrary()">保存到歌词库</button>
+    <div id="addToLibStatus" style="font-size:0.78em;display:none;"></div>
+  `;
+}
+
+function fmtLrc(s) { const m=Math.floor(s/60),sc=s%60; return `[${String(m).padStart(2,'0')}:${sc.toFixed(2).padStart(5,'0')}]`; }
+function fmtDur(s) { return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`; }
+function fmtDate(d) {
+  if (!d) return '';
+  try {
+    const dt = new Date(d);
+    if (isNaN(dt)) return d;
+    const m = dt.getMonth() + 1, day = dt.getDate();
+    const h = String(dt.getHours()).padStart(2,'0'), min = String(dt.getMinutes()).padStart(2,'0');
+    return `${m}月${day}日 ${h}:${min}`;
+  } catch(e) { return d; }
+}
+function langName(c) { return {zh:'中文',en:'英语',ja:'日语',ko:'韩语',yue:'粤语'}[c]||c; }
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;').replace(/"/g,'&quot;'); }
+
+// ── 页面切换 ──
+function switchPage(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(page + 'Page').classList.add('active');
+  document.querySelector(`.nav-btn[data-page="${page}"]`).classList.add('active');
+  if (page === 'library') loadLibrary();
+  if (page === 'cloud') loadCloudLibrary();
+}
+
+// ── 歌词库 ──
+let libraryItems = [];
+
+async function loadLibrary() {
+  try {
+    const resp = await fetch('/api/library');
+    const data = await resp.json();
+    libraryItems = data.items || [];
+    $('libInfo').textContent = `共 ${libraryItems.length} 首歌词 · 路径: ${data.libraryDir || ''}`;
+    renderLibrary(libraryItems);
+  } catch(e) {
+    $('libList').innerHTML = '<div class="lib-empty">加载失败</div>';
+  }
+}
+
+function filterLibrary() {
+  const q = $('libSearch').value.toLowerCase();
+  if (!q) { renderLibrary(libraryItems); return; }
+  renderLibrary(libraryItems.filter(i =>
+    i.title.toLowerCase().includes(q) || i.artist.toLowerCase().includes(q)
+  ));
+}
+
+function renderLibrary(items) {
+  const c = $('libList');
+  if (!items.length) {
+    c.innerHTML = '<div class="lib-empty">&#127925; 歌词库为空<br><span style="font-size:0.85em">制作完成后点击「保存到歌词库」</span></div>';
+    return;
+  }
+  c.innerHTML = items.map(item => `
+    <div class="lib-item">
+      <div class="lib-icon">&#127926;</div>
+      <div class="lib-info">
+        <div class="lib-title">${esc(item.title)}</div>
+        <div class="lib-meta">
+          ${esc(item.artist)} · ${item.lyricsCount}行
+          · ${item.duration ? fmtDur(item.duration) : '--:--'}
+          ${item.generator ? ' · ' + esc(item.generator) : ''}
+          ${item.created ? ' · ' + fmtDate(item.created) : ''}
+        </div>
+      </div>
+      <div class="lib-actions">
+        <button class="sync-mac" onclick="uploadToCloud('${esc(item.fileName)}',this)">&#9729;&#65039; \u4e0a\u4f20\u4e91\u7aef</button>
+        <button onclick="viewLibItem('${esc(item.fileName)}')">\u67e5\u770b</button>
+        <button class="del" onclick="deleteLibItem('${esc(item.fileName)}','${esc(item.title)}')">\u5220\u9664</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── 添加到歌词库 ──
+async function addToLibrary() {
+  if (!currentTaskId) return;
+  const btn = $('addToLibBtn');
+  const status = $('addToLibStatus');
+  btn.disabled = true;
+  btn.textContent = '正在保存...';
+  try {
+    const resp = await fetch('/api/library/add', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({task_id: currentTaskId})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      btn.textContent = '已保存到歌词库';
+      btn.style.background = 'rgba(0,184,148,0.15)';
+      btn.style.color = 'var(--success)';
+      btn.style.borderColor = 'rgba(0,184,148,0.3)';
+      status.style.display = 'block';
+      status.style.color = 'var(--text-dim)';
+      status.textContent = '保存为: ' + data.savedAs + '  ·  已自动同步到Mac端和云端服务器';
+    } else {
+      btn.disabled = false;
+      btn.textContent = '保存到歌词库';
+      status.style.display = 'block';
+      status.style.color = 'var(--error)';
+      status.textContent = '添加失败: ' + (data.error || '未知错误');
+    }
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = '保存到歌词库';
+    alert('添加失败: ' + e);
+  }
+}
+
+// ── 同步到 Mac 端 ──
+async function syncToMac(fileName, btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = '同步中...';
+  try {
+    const resp = await fetch('/api/library/sync-to-mac', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({fileName})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      btnEl.className = 'synced';
+      btnEl.innerHTML = '&#10003; 已同步Mac';
+    } else {
+      btnEl.disabled = false;
+      btnEl.textContent = '同步失败';
+      alert('同步失败: ' + (data.error || '未知'));
+    }
+  } catch(e) {
+    btnEl.disabled = false;
+    btnEl.textContent = '同步失败';
+    alert('同步失败: ' + e);
+  }
+}
+
+async function viewLibItem(fileName) {
+  try {
+    const resp = await fetch(`/api/library/view/${encodeURIComponent(fileName)}`);
+    const data = await resp.json();
+    // 切换到制作页，显示结果
+    switchPage('maker');
+    const segs = (data.lyrics||[]).map(l => ({start: l.time, end: l.time+3, text: l.text}));
+    const r = {
+      segments: segs, language: 'zh', engine: '歌词库',
+      llm_corrected: false, total_lines: segs.length,
+      duration: data.song?.duration || (segs.length ? segs[segs.length-1].start : 0),
+      lrc_file: fileName.replace('.json','.lrc'),
+      json_file: fileName,
+    };
+    resultData = r;
+    $('uploadCard').style.display = 'none';
+    showResult(r);
+    $('addToLibSection').innerHTML = '<span style="font-size:0.82em;color:var(--text-dim);">来自歌词库: ' + fileName + '</span>';
+  } catch(e) { alert('查看失败: ' + e); }
+}
+
+// ── 上传到云端 ──
+async function uploadToCloud(fileName, btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = '上传中...';
+  try {
+    const resp = await fetch('/api/library/upload-to-cloud', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({fileName})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      btnEl.textContent = '✓ 已上传';
+      btnEl.style.color = 'var(--success)';
+      btnEl.style.borderColor = 'var(--success)';
+    } else {
+      btnEl.disabled = false;
+      btnEl.textContent = '☁ 云端';
+      alert('上传失败: ' + (data.error || '未知错误'));
+    }
+  } catch(e) {
+    btnEl.disabled = false;
+    btnEl.textContent = '☁ 云端';
+    alert('上传失败: ' + e);
+  }
+}
+
+async function uploadAllToCloud(btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = '上传中...';
+  const statusEl = $('cloudStatus');
+  statusEl.style.display = 'block';
+  statusEl.style.color = 'var(--text-dim)';
+  statusEl.textContent = '正在将所有歌词上传到云端服务器...';
+  try {
+    const resp = await fetch('/api/library/upload-all-to-cloud', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      statusEl.style.color = 'var(--success)';
+      statusEl.textContent = `✓ 上传完成！成功 ${data.uploaded} 首` + (data.failed ? `，失败 ${data.failed} 首` : '');
+      btnEl.textContent = '✓ 已全部上传';
+      btnEl.style.color = 'var(--success)';
+    } else {
+      statusEl.style.color = 'var(--error)';
+      statusEl.textContent = '上传失败: ' + (data.error || '未知错误');
+    }
+  } catch(e) {
+    statusEl.style.color = 'var(--error)';
+    statusEl.textContent = '无法连接云端服务器: ' + e;
+  }
+  setTimeout(() => { btnEl.disabled = false; btnEl.textContent = '☁ 全部上传云端'; }, 3000);
+}
+
+async function deleteLibItem(fileName, title) {
+  if (!confirm(`确定删除「${title}」的歌词？`)) return;
+  try {
+    const resp = await fetch('/api/library/delete', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({fileName})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      loadLibrary();
+    } else {
+      alert('删除失败: ' + (data.error || '未知错误'));
+    }
+  } catch(e) { alert('删除失败: ' + e); }
+}
+
+// ── 云端歌词库管理 ──
+let cloudItems = [];
+const CLOUD_URL = 'http://120.25.174.142:9090';
+
+async function loadCloudLibrary() {
+  const list = $('cloudList');
+  const info = $('cloudInfo');
+  const status = $('cloudConnStatus');
+  list.innerHTML = '<div class="lib-empty">&#9203; 正在连接云端服务器...</div>';
+  status.style.display = 'none';
+  try {
+    const resp = await fetch('/api/cloud/library');
+    const data = await resp.json();
+    if (data.error) {
+      status.style.display = 'block';
+      status.innerHTML = '<span class="cloud-status-dot offline"></span> 云端连接失败: ' + esc(data.error);
+      list.innerHTML = '<div class="lib-empty">&#9888;&#65039; 无法连接云端服务器<br><span style="font-size:0.85em">请确认服务器正在运行</span></div>';
+      return;
+    }
+    cloudItems = data.items || [];
+    // 应用已保存的排序
+    await applyCloudOrder();
+    status.style.display = 'block';
+    status.innerHTML = '<span class="cloud-status-dot online"></span> 云端已连接';
+    info.textContent = `云端共 ${cloudItems.length} 首歌词`;
+    renderCloudLibrary(cloudItems);
+  } catch(e) {
+    status.style.display = 'block';
+    status.innerHTML = '<span class="cloud-status-dot offline"></span> 请求失败: ' + e;
+    list.innerHTML = '<div class="lib-empty">&#9888;&#65039; 无法连接云端服务器</div>';
+  }
+}
+
+function filterCloudLibrary() {
+  const q = $('cloudSearch').value.trim().toLowerCase();
+  if (!q) { renderCloudLibrary(cloudItems); return; }
+  renderCloudLibrary(cloudItems.filter(i =>
+    (i.title + i.artist).toLowerCase().includes(q)
+  ));
+}
+
+// ── 拖拽排序 ──
+let dragSrcIdx = null;
+function initCloudDragSort() {
+  const list = $('cloudList');
+  list.querySelectorAll('.cloud-item').forEach(el => {
+    el.addEventListener('dragstart', e => {
+      dragSrcIdx = +el.dataset.idx;
+      el.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      list.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+    });
+    el.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      list.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+      el.classList.add('drag-over');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('drop', e => {
+      e.preventDefault();
+      el.classList.remove('drag-over');
+      const dropIdx = +el.dataset.idx;
+      if (dragSrcIdx === null || dragSrcIdx === dropIdx) return;
+      // 重新排列 cloudItems
+      const moved = cloudItems.splice(dragSrcIdx, 1)[0];
+      cloudItems.splice(dropIdx, 0, moved);
+      renderCloudLibrary(cloudItems);
+      // 保存排序到云端
+      saveCloudOrder();
+    });
+  });
+}
+
+async function saveCloudOrder() {
+  const order = cloudItems.map(i => i.fileName);
+  try {
+    await fetch('/api/cloud/reorder', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({order})
+    });
+  } catch(e) { console.log('保存排序失败:', e); }
+}
+
+async function applyCloudOrder() {
+  try {
+    const resp = await fetch('/api/cloud/order');
+    const data = await resp.json();
+    if (data.order && data.order.length > 0) {
+      const orderMap = {};
+      data.order.forEach((fn, i) => orderMap[fn] = i);
+      cloudItems.sort((a, b) => {
+        const ia = orderMap[a.fileName] !== undefined ? orderMap[a.fileName] : 9999;
+        const ib = orderMap[b.fileName] !== undefined ? orderMap[b.fileName] : 9999;
+        return ia - ib;
+      });
+    }
+  } catch(e) { /* 没有保存过排序，保持原始顺序 */ }
+}
+
+function renderCloudLibrary(items) {
+  const c = $('cloudList');
+  if (!items.length) {
+    c.innerHTML = '<div class="lib-empty">&#9729;&#65039; 云端歌词库为空</div>';
+    return;
+  }
+  c.innerHTML = items.map((item, idx) => `
+    <div class="cloud-item" draggable="true" data-idx="${idx}" data-filename="${esc(item.fileName)}">
+      <div class="drag-handle" title="拖拽排序">&#9776;</div>
+      <div class="cloud-icon" style="min-width:28px;text-align:center;font-size:0.82em;color:var(--text-dim);">${idx + 1}</div>
+      <div class="lib-info">
+        <div class="lib-title">${esc(item.title)}</div>
+        <div class="lib-meta">
+          ${esc(item.artist)} · ${item.lyricsCount}行
+          · ${item.duration ? fmtDur(item.duration) : '--:--'}
+          ${item.generator ? ' · ' + esc(item.generator) : ''}
+          ${item.created ? ' · ' + fmtDate(item.created) : ''}
+        </div>
+      </div>
+      <div class="lib-actions">
+        <button class="cloud-dl" data-action="cloud-download" data-file="${esc(item.fileName)}">&#11015; 下载到本地</button>
+        <button data-action="cloud-view" data-file="${esc(item.fileName)}">查看</button>
+        <button class="del" data-action="cloud-delete" data-file="${esc(item.fileName)}" data-title="${esc(item.title)}">删除</button>
+      </div>
+    </div>
+  `).join('');
+  // 绑定拖拽事件
+  initCloudDragSort();
+}
+
+// 云端列表事件委托
+$('cloudList').addEventListener('click', function(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const fileName = btn.dataset.file;
+  if (action === 'cloud-download') downloadFromCloud(fileName, btn);
+  else if (action === 'cloud-view') viewCloudItem(fileName);
+  else if (action === 'cloud-delete') deleteCloudItem(fileName, btn.dataset.title);
+});
+
+async function downloadFromCloud(fileName, btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = '下载中...';
+  try {
+    // 1. 先保存到服务器歌词库 + Mac共享目录
+    const resp = await fetch('/api/cloud/download', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({fileName})
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      alert('下载失败: ' + (data.error || '未知错误'));
+      btnEl.textContent = '⬇ 下载到本地';
+      btnEl.disabled = false;
+      return;
+    }
+
+    // 2. 同时触发浏览器下载 JSON 和 LRC 文件到用户选择的目录
+    const viewResp = await fetch(`/api/cloud/view/${encodeURIComponent(fileName)}`);
+    const cloudData = await viewResp.json();
+    if (!cloudData.error) {
+      // 下载 JSON
+      const jsonBlob = new Blob([JSON.stringify(cloudData, null, 2)], {type: 'application/json'});
+      const jsonUrl = URL.createObjectURL(jsonBlob);
+      const jsonA = document.createElement('a');
+      jsonA.href = jsonUrl;
+      jsonA.download = fileName;
+      jsonA.click();
+      URL.revokeObjectURL(jsonUrl);
+
+      // 下载 LRC
+      const lyrics = cloudData.lyrics || [];
+      if (lyrics.length > 0) {
+        const song = cloudData.song || {};
+        let lrc = '';
+        if (song.title) lrc += `[ti:${song.title}]\n`;
+        if (song.artist) lrc += `[ar:${song.artist}]\n`;
+        lrc += '\n';
+        for (const seg of lyrics) {
+          const ts = seg.start !== undefined ? seg.start : (seg.time !== undefined ? seg.time : 0);
+          const m = Math.floor(ts / 60);
+          const s = (ts % 60).toFixed(2).padStart(5, '0');
+          lrc += `[${String(m).padStart(2,'0')}:${s}]${seg.text || ''}\n`;
+        }
+        const lrcBlob = new Blob([lrc], {type: 'text/plain'});
+        const lrcUrl = URL.createObjectURL(lrcBlob);
+        const lrcA = document.createElement('a');
+        lrcA.href = lrcUrl;
+        lrcA.download = fileName.replace('.json', '.lrc');
+        setTimeout(() => { lrcA.click(); URL.revokeObjectURL(lrcUrl); }, 300);
+      }
+    }
+
+    btnEl.textContent = '✓ 已下载';
+    btnEl.style.color = 'var(--success)';
+  } catch(e) {
+    alert('下载失败: ' + e);
+    btnEl.textContent = '⬇ 下载到本地';
+  }
+  btnEl.disabled = false;
+}
+
+async function viewCloudItem(fileName) {
+  try {
+    const resp = await fetch(`/api/cloud/view/${encodeURIComponent(fileName)}`);
+    const data = await resp.json();
+    if (data.error) { alert(data.error); return; }
+    const segs = (data.lyrics || []).map(s => ({
+      start: s.start !== undefined ? s.start : (s.time !== undefined ? s.time : (s.ts || 0)),
+      text: s.text || s.w || ''
+    }));
+    const duration = data.song?.duration || (segs.length > 0 ? segs[segs.length - 1].start : 0);
+    resultData = {
+      segments: segs, language: 'zh', engine: '云端歌词库',
+      total_lines: segs.length, duration: duration,
+      song_title: data.song?.title || fileName, song_artist: data.song?.artist || ''
+    };
+    switchPage('maker');
+    $('progressSection').classList.remove('active');
+    $('resultSection').classList.add('active', 'fade-in');
+    $('statLines').textContent = segs.length;
+    $('statDuration').textContent = fmtDur(duration);
+    $('statLang').textContent = 'zh';
+    $('statEngine').textContent = '云端歌词库';
+    $('vocalBadge').style.display = 'none';
+    $('llmBadge').style.display = 'none';
+    renderLrc(segs);
+    $('addToLibSection').innerHTML = '<span style="font-size:0.82em;color:var(--text-dim);">来自云端: ' + esc(fileName) + '</span>';
+  } catch(e) { alert('查看失败: ' + e); }
+}
+
+async function deleteCloudItem(fileName, title) {
+  if (!confirm(`确定从云端删除「${title}」？\n（仅删除云端，不影响本地歌词库）`)) return;
+  try {
+    const resp = await fetch('/api/cloud/delete', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({fileName})
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      loadCloudLibrary();
+    } else {
+      alert('删除失败: ' + (data.error || '未知错误'));
+    }
+  } catch(e) { alert('删除失败: ' + e); }
+}
+
+// ── 歌词编辑功能 ──
+let isEditing = false;
+
+function startEditLyrics() {
+  if (!resultData || !resultData.segments) return;
+  isEditing = true;
+  $('editStartBtn').style.display = 'none';
+  $('editSaveBtn').style.display = '';
+  $('editCancelBtn').style.display = '';
+  $('editAddBtn').style.display = '';
+  // 编辑模式下隐藏 tab 切换
+  document.querySelectorAll('.tab-btn').forEach(b => b.style.display = 'none');
+  renderLrcEditable(resultData.segments);
+}
+
+function renderLrcEditable(segs) {
+  const c = $('lyricsContent');
+  c.classList.add('editing');
+  c.innerHTML = '';
+  segs.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'lyric-line-edit';
+    row.dataset.idx = i;
+    const mins = Math.floor(s.start / 60);
+    const secs = (s.start % 60).toFixed(2);
+    const timeStr = String(mins).padStart(2,'0') + ':' + secs.padStart(5,'0');
+    row.innerHTML =
+      `<span class="edit-index">${i+1}</span>` +
+      `<input class="edit-time" type="text" value="${timeStr}" placeholder="00:00.00">` +
+      `<input class="edit-text" type="text" value="${s.text.replace(/"/g,'&quot;')}">` +
+      `<button class="edit-del" title="删除此行" onclick="deleteEditLine(this)">&#128465;</button>`;
+    c.appendChild(row);
+  });
+}
+
+function addEditLine() {
+  const c = $('lyricsContent');
+  const rows = c.querySelectorAll('.lyric-line-edit');
+  const newIdx = rows.length;
+  // 默认时间：最后一行时间 + 3秒，或 00:00.00
+  let defTime = '00:00.00';
+  if (rows.length > 0) {
+    const lastTime = rows[rows.length - 1].querySelector('.edit-time').value;
+    const parsed = parseTimeStr(lastTime);
+    if (!isNaN(parsed)) {
+      const next = parsed + 3;
+      const m = Math.floor(next / 60), sc = (next % 60).toFixed(2);
+      defTime = String(m).padStart(2,'0') + ':' + sc.padStart(5,'0');
+    }
+  }
+  const row = document.createElement('div');
+  row.className = 'lyric-line-edit';
+  row.dataset.idx = newIdx;
+  row.innerHTML =
+    `<span class="edit-index">${newIdx+1}</span>` +
+    `<input class="edit-time" type="text" value="${defTime}" placeholder="00:00.00">` +
+    `<input class="edit-text" type="text" value="" placeholder="输入歌词...">` +
+    `<button class="edit-del" title="删除此行" onclick="deleteEditLine(this)">&#128465;</button>`;
+  c.appendChild(row);
+  // 滚动到底部
+  c.scrollTop = c.scrollHeight;
+  row.querySelector('.edit-text').focus();
+  refreshEditIndex();
+}
+
+function deleteEditLine(btn) {
+  const row = btn.closest('.lyric-line-edit');
+  row.remove();
+  refreshEditIndex();
+}
+
+function refreshEditIndex() {
+  const rows = $('lyricsContent').querySelectorAll('.lyric-line-edit');
+  rows.forEach((r, i) => {
+    r.querySelector('.edit-index').textContent = i + 1;
+    r.dataset.idx = i;
+  });
+}
+
+function parseTimeStr(str) {
+  // 解析 "MM:SS.ss" 或 "[MM:SS.ss]" 格式
+  str = str.replace(/[\[\]]/g, '').trim();
+  const parts = str.split(':');
+  if (parts.length === 2) {
+    const mins = parseInt(parts[0], 10);
+    const secs = parseFloat(parts[1]);
+    if (!isNaN(mins) && !isNaN(secs)) return mins * 60 + secs;
+  }
+  // 尝试直接解析为秒数
+  const direct = parseFloat(str);
+  if (!isNaN(direct)) return direct;
+  return NaN;
+}
+
+function saveEditLyrics() {
+  const rows = $('lyricsContent').querySelectorAll('.lyric-line-edit');
+  const newSegs = [];
+  let hasError = false;
+  rows.forEach((r, i) => {
+    const timeVal = r.querySelector('.edit-time').value;
+    const textVal = r.querySelector('.edit-text').value;
+    const startSec = parseTimeStr(timeVal);
+    if (isNaN(startSec)) {
+      r.querySelector('.edit-time').style.borderColor = 'var(--error)';
+      hasError = true;
+    } else {
+      r.querySelector('.edit-time').style.borderColor = '';
+    }
+    newSegs.push({ start: startSec, end: startSec + 3, text: textVal });
+  });
+  if (hasError) { alert('部分时间格式不正确，请检查红色标记的行（格式: MM:SS.ss）'); return; }
+  // 按时间排序
+  newSegs.sort((a, b) => a.start - b.start);
+  // 更新 resultData
+  resultData.segments = newSegs;
+  resultData.total_lines = newSegs.length;
+  if (newSegs.length > 0) {
+    resultData.duration = newSegs[newSegs.length - 1].start;
+  }
+  // 更新统计
+  $('statLines').textContent = resultData.total_lines;
+  $('statDuration').textContent = fmtDur(resultData.duration);
+  // 重新生成下载链接（用 Blob URL）
+  updateDownloadLinks(newSegs);
+  // 退出编辑模式
+  exitEditMode();
+  renderLrc(newSegs);
+}
+
+function updateDownloadLinks(segs) {
+  // 生成 LRC 内容
+  let lrcText = '';
+  segs.forEach(s => {
+    lrcText += fmtLrc(s.start) + ' ' + s.text + '\n';
+  });
+  const lrcBlob = new Blob([lrcText], { type: 'text/plain;charset=utf-8' });
+  const lrcUrl = URL.createObjectURL(lrcBlob);
+  const dlLrc = $('downloadLRC');
+  dlLrc.href = lrcUrl;
+  dlLrc.download = (resultData.lrc_file || 'lyrics.lrc');
+
+  // 生成 JSON 内容
+  const jsonObj = segs.map(s => ({ time: Math.round(s.start * 100) / 100, text: s.text }));
+  const jsonText = JSON.stringify(jsonObj, null, 2);
+  const jsonBlob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const jsonUrl = URL.createObjectURL(jsonBlob);
+  const dlJson = $('downloadJSON');
+  dlJson.href = jsonUrl;
+  dlJson.download = (resultData.json_file || 'lyrics.json');
+}
+
+function cancelEditLyrics() {
+  exitEditMode();
+  if (resultData && resultData.segments) {
+    renderLrc(resultData.segments);
+  }
+}
+
+// ── 上传本地歌词 ──
+async function uploadLocalLyrics(inputEl) {
+  const files = inputEl.files;
+  if (!files.length) return;
+  const statusEl = $('uploadLocalStatus');
+  statusEl.style.display = 'block';
+  statusEl.style.color = 'var(--text-dim)';
+  statusEl.textContent = `正在上传 ${files.length} 个文件...`;
+
+  let success = 0, fail = 0;
+  for (const file of files) {
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const resp = await fetch('/api/library/upload-local', { method: 'POST', body: fd });
+      const data = await resp.json();
+      if (data.ok) {
+        success++;
+      } else {
+        fail++;
+        console.error('上传失败:', file.name, data.error);
+      }
+    } catch (e) {
+      fail++;
+      console.error('上传异常:', file.name, e);
+    }
+  }
+
+  if (fail === 0) {
+    statusEl.style.color = 'var(--success)';
+    statusEl.textContent = `✓ 上传成功！共 ${success} 首歌词已添加到歌词库`;
+  } else {
+    statusEl.style.color = 'var(--warning)';
+    statusEl.textContent = `上传完成：成功 ${success} 首，失败 ${fail} 首`;
+  }
+  inputEl.value = '';
+  loadLibrary();
+  setTimeout(() => { statusEl.style.display = 'none'; }, 5000);
+}
+
+function exitEditMode() {
+  isEditing = false;
+  $('editStartBtn').style.display = '';
+  $('editSaveBtn').style.display = 'none';
+  $('editCancelBtn').style.display = 'none';
+  $('editAddBtn').style.display = 'none';
+  document.querySelectorAll('.tab-btn').forEach(b => b.style.display = '');
+  $('lyricsContent').classList.remove('editing');
+}
+
+// ── 歌词下载功能 ──
+let dlCurrentLyrics = null;  // 当前下载的歌词数据
+let dlIsEditing = false;
+
+async function dlSearch() {
+  const keyword = $('dlSearchInput').value.trim();
+  if (!keyword) return;
+  const btn = $('dlSearchBtn');
+  btn.disabled = true;
+  btn.textContent = '搜索中...';
+  $('dlResults').style.display = '';
+  $('dlResults').innerHTML = '<div class="lib-empty">&#9203; 正在搜索...</div>';
+  $('dlPreview').innerHTML = '';
+  $('dlStatus').textContent = '';
+
+  try {
+    const resp = await fetch('/api/lyrics/search', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({keyword})
+    });
+    const data = await resp.json();
+    if (data.error) {
+      $('dlResults').innerHTML = `<div class="lib-empty">${esc(data.error)}</div>`;
+    } else {
+      dlRenderResults(data.results || []);
+    }
+  } catch(e) {
+    $('dlResults').innerHTML = `<div class="lib-empty">搜索失败: ${esc(String(e))}</div>`;
+  }
+  btn.disabled = false;
+  btn.innerHTML = '&#128269; 搜索';
+}
+
+let dlSearchResults = [];  // 保存搜索结果供点击使用
+
+function dlRenderResults(results) {
+  dlSearchResults = results;
+  const c = $('dlResults');
+  if (!results.length) {
+    c.innerHTML = '<div class="lib-empty">未找到结果</div>';
+    return;
+  }
+  c.innerHTML = results.map((r, i) => {
+    const srcClass = r.source === 'qq' ? 'dl-src-qq' : 'dl-src-netease';
+    const srcName = r.source === 'qq' ? 'QQ音乐' : '网易云';
+    const langTag = r.language === 1 ? ' · <span style="color:var(--warning);">粤</span>' : '';
+    return `<div class="dl-result-item" data-idx="${i}">
+      <span class="dl-src ${srcClass}">${srcName}</span>
+      <div class="dl-result-info">
+        <div class="dl-result-title">${esc(r.title)}${langTag}</div>
+        <div class="dl-result-meta">${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // 事件委托：在父容器上监听点击，通过冒泡找到 dl-result-item
+  c.onclick = function(e) {
+    const item = e.target.closest('.dl-result-item');
+    if (!item) return;
+    const idx = parseInt(item.dataset.idx);
+    const r = dlSearchResults[idx];
+    if (r) dlFetchLyrics(r.id, r.source, r.title, r.artist, item);
+  };
+}
+
+async function dlFetchLyrics(id, source, title, artist, el) {
+  // 收起搜索结果，显示加载状态
+  $('dlResults').style.display = 'none';
+  $('dlPreview').innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-dim);">&#9203; 获取歌词中...</div>';
+  $('dlStatus').textContent = '';
+
+  try {
+    const resp = await fetch('/api/lyrics/fetch', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id, source, title, artist})
+    });
+    const data = await resp.json();
+    if (data.error) {
+      $('dlPreview').innerHTML = `<div style="text-align:center;padding:20px;color:var(--error);">${esc(data.error)}</div>`;
+      return;
+    }
+    dlCurrentLyrics = data;
+    dlIsEditing = false;
+    dlRenderPreview(data);
+  } catch(e) {
+    $('dlPreview').innerHTML = `<div style="text-align:center;padding:20px;color:var(--error);">获取失败: ${esc(String(e))}</div>`;
+  }
+}
+
+function dlRenderPreview(data) {
+  const lyrics = data.lyrics || [];
+  if (!lyrics.length) {
+    $('dlPreview').innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-dim);">该歌曲暂无歌词</div>';
+    return;
+  }
+
+  let html = `<div class="dl-preview">
+    <div style="margin-bottom:10px;">
+      <button onclick="dlBackToResults()" style="background:none;border:none;color:var(--primary-light);cursor:pointer;font-size:0.85em;padding:0;">&#8592; 返回搜索结果</button>
+    </div>
+    <div class="dl-preview-header">
+      <div>
+        <div class="dl-preview-title">${esc(data.title)} - ${esc(data.artist)}</div>
+        <div style="font-size:0.78em;color:var(--text-dim);margin-top:4px;">${lyrics.length} 行歌词 · ${data.source === 'qq' ? 'QQ音乐' : '网易云'}</div>
+      </div>
+      <div class="dl-preview-actions">
+        <button onclick="dlStartEdit()">&#9998; 编辑</button>
+        <button class="btn-primary" onclick="dlSaveToLibrary()">&#128190; 保存到歌词库</button>
+        <button class="btn-success" onclick="dlSaveAndUpload()">&#9729;&#65039; 保存并上传云端</button>
+      </div>
+    </div>
+    <div id="dlLyricsBody">`;
+
+  lyrics.forEach(l => {
+    const mins = Math.floor(l.time / 60);
+    const secs = (l.time % 60).toFixed(2);
+    const timeStr = String(mins).padStart(2, '0') + ':' + secs.padStart(5, '0');
+    html += `<div class="dl-lyric-line">
+      <span class="dl-lyric-time">[${timeStr}]</span>${esc(l.text)}
+    </div>`;
+    if (l.translation) {
+      html += `<div class="dl-lyric-trans">${esc(l.translation)}</div>`;
+    }
+  });
+
+  html += '</div></div>';
+  $('dlPreview').innerHTML = html;
+}
+
+function dlStartEdit() {
+  if (!dlCurrentLyrics || !dlCurrentLyrics.lyrics) return;
+  dlIsEditing = true;
+  const lyrics = dlCurrentLyrics.lyrics;
+  const body = $('dlLyricsBody');
+
+  let html = '';
+  lyrics.forEach((l, i) => {
+    const mins = Math.floor(l.time / 60);
+    const secs = (l.time % 60).toFixed(2);
+    const timeStr = String(mins).padStart(2, '0') + ':' + secs.padStart(5, '0');
+    html += `<div class="dl-edit-row" data-idx="${i}">
+      <input class="dl-edit-time" type="text" value="${timeStr}">
+      <input class="dl-edit-text" type="text" value="${l.text.replace(/"/g, '&quot;')}" placeholder="歌词内容">
+      <button class="dl-edit-del" onclick="this.closest('.dl-edit-row').remove()" title="删除">&#128465;</button>
+    </div>`;
+    if (l.translation) {
+      html += `<div class="dl-edit-row" data-idx="${i}" data-type="trans" style="margin-left:28px;margin-bottom:6px;">
+        <input class="dl-edit-trans" type="text" value="${l.translation.replace(/"/g, '&quot;')}" placeholder="翻译（可选）">
+      </div>`;
+    }
+  });
+
+  body.innerHTML = html;
+
+  // 更新按钮
+  const actionsEl = body.closest('.dl-preview').querySelector('.dl-preview-actions');
+  actionsEl.innerHTML = `
+    <button onclick="dlAddLine()">&#10133; 加行</button>
+    <button class="btn-primary" onclick="dlSaveEdit()">&#10003; 完成编辑</button>
+    <button onclick="dlCancelEdit()">&#10005; 取消</button>
+  `;
+}
+
+function dlAddLine() {
+  const body = $('dlLyricsBody');
+  const rows = body.querySelectorAll('.dl-edit-row:not([data-type])');
+  let defTime = '00:00.00';
+  if (rows.length > 0) {
+    const last = rows[rows.length - 1].querySelector('.dl-edit-time');
+    if (last) {
+      const parsed = parseTimeStr(last.value);
+      if (!isNaN(parsed)) {
+        const next = parsed + 3;
+        const m = Math.floor(next / 60), s = (next % 60).toFixed(2);
+        defTime = String(m).padStart(2, '0') + ':' + s.padStart(5, '0');
+      }
+    }
+  }
+  const row = document.createElement('div');
+  row.className = 'dl-edit-row';
+  row.innerHTML = `<input class="dl-edit-time" type="text" value="${defTime}">
+    <input class="dl-edit-text" type="text" value="" placeholder="输入歌词...">
+    <button class="dl-edit-del" onclick="this.closest('.dl-edit-row').remove()" title="删除">&#128465;</button>`;
+  body.appendChild(row);
+  body.scrollTop = body.scrollHeight;
+  row.querySelector('.dl-edit-text').focus();
+}
+
+function dlSaveEdit() {
+  const body = $('dlLyricsBody');
+  const rows = body.querySelectorAll('.dl-edit-row:not([data-type])');
+  const newLyrics = [];
+  rows.forEach(r => {
+    const timeVal = r.querySelector('.dl-edit-time').value;
+    const textVal = r.querySelector('.dl-edit-text').value;
+    const t = parseTimeStr(timeVal);
+    if (!isNaN(t) && textVal.trim()) {
+      const item = {time: t, text: textVal.trim()};
+      // 查找紧跟的翻译行
+      const next = r.nextElementSibling;
+      if (next && next.dataset.type === 'trans') {
+        const transInput = next.querySelector('.dl-edit-trans');
+        if (transInput && transInput.value.trim()) {
+          item.translation = transInput.value.trim();
+        }
+      }
+      newLyrics.push(item);
+    }
+  });
+  newLyrics.sort((a, b) => a.time - b.time);
+  dlCurrentLyrics.lyrics = newLyrics;
+  dlIsEditing = false;
+  dlRenderPreview(dlCurrentLyrics);
+}
+
+function dlCancelEdit() {
+  dlIsEditing = false;
+  dlRenderPreview(dlCurrentLyrics);
+}
+
+function dlBackToResults() {
+  $('dlPreview').innerHTML = '';
+  $('dlResults').style.display = '';
+  $('dlStatus').textContent = '';
+}
+
+async function dlSaveToLibrary() {
+  if (!dlCurrentLyrics || !dlCurrentLyrics.lyrics.length) return;
+  const statusEl = $('dlStatus');
+  statusEl.style.color = 'var(--text-dim)';
+  statusEl.textContent = '保存中...';
+
+  try {
+    const resp = await fetch('/api/lyrics/save', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title: dlCurrentLyrics.title,
+        artist: dlCurrentLyrics.artist,
+        lyrics: dlCurrentLyrics.lyrics
+      })
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      statusEl.style.color = 'var(--success)';
+      statusEl.textContent = '✓ 已保存到歌词库: ' + data.fileName;
+    } else {
+      statusEl.style.color = 'var(--error)';
+      statusEl.textContent = '保存失败: ' + (data.error || '未知错误');
+    }
+  } catch(e) {
+    statusEl.style.color = 'var(--error)';
+    statusEl.textContent = '保存失败: ' + e;
+  }
+}
+
+async function dlSaveAndUpload() {
+  if (!dlCurrentLyrics || !dlCurrentLyrics.lyrics.length) return;
+  const statusEl = $('dlStatus');
+
+  // 先保存
+  statusEl.style.color = 'var(--text-dim)';
+  statusEl.textContent = '保存中...';
+  try {
+    const resp = await fetch('/api/lyrics/save', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title: dlCurrentLyrics.title,
+        artist: dlCurrentLyrics.artist,
+        lyrics: dlCurrentLyrics.lyrics
+      })
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      statusEl.style.color = 'var(--error)';
+      statusEl.textContent = '保存失败: ' + (data.error || '未知错误');
+      return;
+    }
+    statusEl.textContent = '已保存，正在上传云端...';
+
+    // 再上传云端
+    const resp2 = await fetch('/api/library/upload-to-cloud', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({fileName: data.fileName})
+    });
+    const data2 = await resp2.json();
+    if (data2.ok) {
+      statusEl.style.color = 'var(--success)';
+      statusEl.textContent = '✓ 已保存并上传云端: ' + data.fileName;
+    } else {
+      statusEl.style.color = 'var(--warning)';
+      statusEl.textContent = '已保存到本地，但云端上传失败: ' + (data2.error || '未知');
+    }
+  } catch(e) {
+    statusEl.style.color = 'var(--error)';
+    statusEl.textContent = '操作失败: ' + e;
+  }
+}
+</script>
+</body>
+</html>
