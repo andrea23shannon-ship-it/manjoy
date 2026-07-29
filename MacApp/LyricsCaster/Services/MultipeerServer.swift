@@ -10,6 +10,7 @@ import Combine
 class MultipeerServer: NSObject, ObservableObject {
     // 服务标识（Mac和iOS必须相同）
     private let serviceType = "lyricscaster"
+    private static let peerIDKey = "LyricsCasterPersistentPeerID.v1"
 
     /// 店铺配对码：手机连接必须在邀请 context 里携带匹配的码，否则拒绝。
     /// 首次自动生成 4 位码并持久化（可在 设置 里查看/修改）。客人没配过码连不上。
@@ -52,14 +53,38 @@ class MultipeerServer: NSObject, ObservableObject {
     private var idleTicks = 0
 
     override init() {
-        self.myPeerID = MCPeerID(displayName: Host.current().localizedName ?? "Mac-LyricsCaster")
+        self.myPeerID = Self.loadOrCreatePeerID()
         super.init()
         setupSession()
         startWatchdog()
     }
 
+    private static func loadOrCreatePeerID() -> MCPeerID {
+        let defaults = UserDefaults.standard
+        if
+            let data = defaults.data(forKey: peerIDKey),
+            let peerID = try? NSKeyedUnarchiver.unarchivedObject(
+                ofClass: MCPeerID.self,
+                from: data
+            )
+        {
+            return peerID
+        }
+
+        let peerID = MCPeerID(
+            displayName: Host.current().localizedName ?? "Mac-LyricsCaster"
+        )
+        if let data = try? NSKeyedArchiver.archivedData(
+            withRootObject: peerID,
+            requiringSecureCoding: true
+        ) {
+            defaults.set(data, forKey: peerIDKey)
+        }
+        return peerID
+    }
+
     /// 看门狗：每8秒检查一次。无连接时确保广播开着；
-    /// 长时间（约32秒）无人连接则重建advertiser刷新Bonjour记录（防止广播假死）。
+    /// 长时间（约32秒）无人连接则重启现有 advertiser 刷新 Bonjour 记录。
     private func startWatchdog() {
         watchdogTimer?.invalidate()
         watchdogTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { [weak self] _ in
@@ -79,18 +104,13 @@ class MultipeerServer: NSObject, ObservableObject {
                 return
             }
 
-            // 广播开着但一直没人连 → 定期重建advertiser，刷新Bonjour记录
+            // 广播开着但一直没人连 → 复用原 advertiser 刷新 Bonjour。
+            // 新建 advertiser 会短暂留下多个同名记录，手机可能命中旧会话。
             self.idleTicks += 1
             if self.idleTicks >= 4 {
                 self.idleTicks = 0
                 print("[MultipeerServer] 看门狗：长时间无连接，刷新广播")
                 self.advertiser.stopAdvertisingPeer()
-                self.advertiser = MCNearbyServiceAdvertiser(
-                    peer: self.myPeerID,
-                    discoveryInfo: ["app": "LyricsCaster", "role": "projector"],
-                    serviceType: self.serviceType
-                )
-                self.advertiser.delegate = self
                 self.advertiser.startAdvertisingPeer()
             }
         }
@@ -111,7 +131,7 @@ class MultipeerServer: NSObject, ObservableObject {
         advertiser.delegate = self
     }
 
-    /// 完全重建 session 和 advertiser（清除旧连接残留状态）
+    /// 重建 session 并复用 advertiser，避免留下重复的 Bonjour 广播记录。
     private func rebuildSession() {
         guard !isRebuildingSession else {
             print("[MultipeerServer] 已在重建中，跳过")
@@ -133,16 +153,9 @@ class MultipeerServer: NSObject, ObservableObject {
         // 断开旧 session（释放所有旧 channel）
         session.disconnect()
 
-        // 创建全新的 session 和 advertiser
+        // advertiser 只绑定 peer，不绑定 session；复用它可避免产生旧广播残影。
         session = MCSession(peer: myPeerID, securityIdentity: nil, encryptionPreference: .none)
         session.delegate = self
-
-        advertiser = MCNearbyServiceAdvertiser(
-            peer: myPeerID,
-            discoveryInfo: ["app": "LyricsCaster", "role": "projector"],
-            serviceType: serviceType
-        )
-        advertiser.delegate = self
 
         isRebuildingSession = false
 
@@ -333,12 +346,6 @@ extension MultipeerServer: MCNearbyServiceAdvertiserDelegate {
             if wasAdvertising {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                     guard let self = self, !self.isAdvertising else { return }
-                    self.advertiser = MCNearbyServiceAdvertiser(
-                        peer: self.myPeerID,
-                        discoveryInfo: ["app": "LyricsCaster", "role": "projector"],
-                        serviceType: self.serviceType
-                    )
-                    self.advertiser.delegate = self
                     self.startAdvertising()
                 }
             }
